@@ -1,40 +1,984 @@
+import Quotes from "@/components/Quotes";
+import { ProfileStats, ResourceStats } from "@/components/Activity";
 import Link from "next/link";
-import {redirect,notFound} from "next/navigation";
-import {ArrowRight,BookOpen,GraduationCap,FlaskConical,Code2,Layers3,Briefcase,FileText,Download,Grid2X2,List,Filter,UploadCloud,Lock,MessageSquare,Search,ChevronLeft,ChevronRight,Heart,Eye,Bell,ArrowUpRight} from "lucide-react";
-import Shell,{Avatar} from "@/components/Shell";
-import {Cards,FileIcon} from "@/components/Cards";
-import {AuthForm,UploadForm,ResourceActions,Comments,ProfileForm,Chat,MarkRead,Moderate} from "@/components/Forms";
-import {session} from "@/lib/server";
-import {categories,formats,resourceSelect,size,date,isImage,type Resource,type Profile,type Comment,type Message} from "@/lib/model";
-export const dynamic="force-dynamic";
-type Query=Record<string,string|string[]|undefined>;
-const str=(v:string|string[]|undefined)=>typeof v==="string"?v:"";
-const pageSize=12;
-const icons=[Code2,Layers3,FlaskConical,BookOpen,Briefcase,GraduationCap];
-function Heading({title,description,children}:{title:string;description?:string;children?:React.ReactNode}){return <div className="page-heading"><div><h1>{title}</h1>{description&&<p>{description}</p>}</div>{children}</div>}
-function Setup(){return <div className="status warning"><strong>Connect your Supabase project</strong><span> Add your project URL and public key in <code>.env.local</code>, then run <code>supabase/schema.sql</code>. The library will display real resources after setup.</span></div>}
-function NoData({text}:{text:string}){return <div className="empty compact"><BookOpen size={24}/><p>{text}</p></div>}
-function ErrorBox(){return <div className="status error">Unable to load data. Check your connection and database setup, then refresh.</div>}
-export default async function Page({params,searchParams}:{params:Promise<{path?:string[]}>;searchParams:Promise<Query>}){const [{path=[]},query]=await Promise.all([params,searchParams]);const [route="",id="",sub=""]=path;const {db,user}=await session();const signedIn=!!user;
-const authRoutes=["login","signup","forgot-password","reset-password"];
-if(authRoutes.includes(route)&&path.length===1){if(signedIn&&["login","signup"].includes(route))redirect("/");return <AuthForm mode={route} next={str(query.next)} error={str(query.error)}/>}
-const protectedRoutes=["upload","my-uploads","saved","history","settings","messages","notifications","admin","dashboard"];if((protectedRoutes.includes(route)||sub==="edit")&&!user)redirect("/login?next="+encodeURIComponent("/"+path.join("/")+(route==="messages"&&str(query.to)?"?to="+encodeURIComponent(str(query.to)):"")));
-const uid=user?.id||"";const verified=!!user?.email_confirmed_at;
-const [adminResult,profileResult]=user&&db?await Promise.all([db.rpc("is_admin"),db.from("profiles").select("*").eq("id",uid).maybeSingle()]):[{data:false},{data:null}];const admin=adminResult.data===true;const profile=profileResult.data;
-let body:React.ReactNode;
-if(route===""||route==="explore"){const q=str(query.q).trim().slice(0,120),category=str(query.category),type=str(query.type),sort=str(query.sort)||"latest",lang=str(query.language),semester=str(query.semester),view=str(query.view),page=Math.max(1,Math.min(1000,Number(str(query.page))||1));let resources:Resource[]=[],count=0,failed=false;
-if(db){let result=db.from("resources").select(resourceSelect,{count:"exact"}).eq("published",true).range((page-1)*pageSize,page*pageSize-1);if(q)result=result.textSearch("search_vector",q,{type:"websearch",config:"simple"});if(categories.includes(category))result=result.eq("category",category);if(formats.includes(type))result=result.eq("file_type",type);if(lang)result=result.ilike("language",lang.slice(0,40));if(semester)result=result.eq("semester",semester.slice(0,30));const col=sort==="downloads"?"download_count":sort==="likes"?"like_count":sort==="views"?"view_count":"created_at";const {data,error,count:total}=await result.order(col,{ascending:false}).order("id").range((page-1)*pageSize,page*pageSize-1);resources=(data||[]) as unknown as Resource[];count=total||0;failed=!!error}
-const urlFor=(changes:Record<string,string>)=>{const p=new URLSearchParams();Object.entries({q,category,type,sort,language:lang,semester,view,page:String(page),...changes}).forEach(([k,v])=>{if(v&&v!=="latest"&&!(k==="page"&&v==="1"))p.set(k,v)});return "/explore"+(p.size?"?"+p.toString():"")};
-body=<>{route===""&&<><section className="hero"><div className="hero-copy"><span className="hero-label"><BookOpen size={16}/> A LIBRARY BUILT TOGETHER</span><h1>Knowledge worth<br/>sharing<span>.</span></h1><p>Find the notes, course materials and research you need. Share what you know with a community of curious minds.</p><div className="action-row"><Link className="button hero-primary" href="/explore">Explore the library <ArrowRight size={18}/></Link><Link className="button hero-secondary" href="/upload"><UploadCloud size={17}/> Share a resource</Link></div></div><div className="hero-art" aria-hidden="true"><div className="art-ring r1"/><div className="art-ring r2"/><div className="art-document art-back"><div className="doc-line"/><div className="doc-line short"/><div className="doc-line"/></div><div className="art-document art-front"><div className="art-icon"><BookOpen size={44}/></div><div className="doc-line"/><div className="doc-line short"/><div className="doc-line"/><div className="doc-line tiny"/></div><div className="art-chip one"><FileText size={21}/> PDF</div><div className="art-chip two"><GraduationCap size={23}/></div></div></section><section className="categories"><div className="section-heading"><h2>Browse by subject</h2><Link className="text-button" href="/explore">All subjects <ArrowRight size={15}/></Link></div><div className="category-grid">{categories.slice(0,6).map((c,i)=>{const Icon=icons[i];return <Link className={"category c"+i} key={c} href={urlFor({category:c,page:"1"})}><span className="category-icon"><Icon size={22}/></span><strong>{c}</strong><ArrowUpRight size={15}/></Link>})}</div></section></>}
-{!db&&<Setup/>}<section><div className="section-heading library-heading"><div><h2>{q?"Search results":category||"Explore resources"}</h2><p className="muted">{db&&!failed?count+" published resource"+(count===1?"":"s"):"Study notes, documents and research"}</p></div><div className="view-toggle"><Link aria-label="Grid view" className={view!=="list"?"active":""} href={urlFor({view:"grid"})}><Grid2X2 size={19}/></Link><Link aria-label="List view" className={view==="list"?"active":""} href={urlFor({view:"list"})}><List size={20}/></Link></div></div><form className="filters" action="/explore"><div className="filter-search"><Search size={18}/><input name="q" defaultValue={q} placeholder="Search the library" aria-label="Search library"/></div><select aria-label="Category" name="category" defaultValue={category}><option value="">All subjects</option>{categories.map(c=><option key={c}>{c}</option>)}</select><select aria-label="File format" name="type" defaultValue={type}><option value="">All file types</option>{formats.map(t=><option value={t} key={t}>{t.toUpperCase()}</option>)}</select><select aria-label="Sort" name="sort" defaultValue={sort}><option value="latest">Latest uploads</option><option value="downloads">Most downloaded</option><option value="likes">Most liked</option><option value="views">Most viewed</option></select><input className="filter-extra" name="semester" defaultValue={semester} placeholder="Semester" aria-label="Semester"/><input className="filter-extra" name="language" defaultValue={lang} placeholder="Language" aria-label="Language"/><input name="view" type="hidden" value={view}/><button className="button primary"><Filter size={16}/> Apply</button>{(q||category||type||lang||semester)&&<Link className="button quiet" href="/explore">Clear</Link>}</form>{failed?<ErrorBox/>:<Cards resources={resources} list={view==="list"}/>}<div className="pagination">{page>1&&<Link className="button secondary" href={urlFor({page:String(page-1)})}><ChevronLeft size={16}/> Previous</Link>}{count>page*pageSize&&<Link className="button secondary" href={urlFor({page:String(page+1)})}>Next <ChevronRight size={16}/></Link>}</div></section></>
-}else if(route==="resources"&&id&&path.length<=3){if(!db)notFound();const {data:r}=await db.from("resources").select(resourceSelect).eq("id",id).maybeSingle();if(!r)notFound();const resource=r as unknown as Resource;const own=uid===resource.user_id;if(sub==="edit"){if(!own)notFound();body=<><Heading title="Edit resource" description="Update the information attached to your resource."/><UploadForm userId={uid} resource={resource}/></>}else if(sub){notFound()}else{const [commentResult,savedResult,likedResult]=await Promise.all([db.from("comments").select("*,profiles!comments_user_id_fkey(id,username,full_name,avatar_path)").eq("resource_id",id).order("created_at").limit(100),user?db.from("bookmarks").select("resource_id").eq("resource_id",id).eq("user_id",uid).maybeSingle():Promise.resolve({data:null}),user?db.from("likes").select("resource_id").eq("resource_id",id).eq("user_id",uid).maybeSingle():Promise.resolve({data:null}),verified?db.rpc("record_view",{rid:id}):Promise.resolve(null)]);body=<><Link href="/explore" className="back-link">← Back to resources</Link><div className="detail-layout"><div><article className="panel detail"><div className="inline"><FileIcon type={resource.file_type}/><span className="format">{resource.file_type.toUpperCase()}</span><span className="muted">{size(resource.file_size)}</span></div><p className="eyebrow">{resource.category}</p><h1>{resource.title}</h1><p className="detail-description">{resource.description}</p><div className="action-row"><span className="inline muted"><Download size={16}/>{resource.download_count} downloads</span><span className="inline muted"><Heart size={16}/>{resource.like_count} likes</span><span className="inline muted"><Eye size={16}/>{resource.view_count} views</span></div><div className="tags">{resource.tags?.map(t=><span key={t}>{t}</span>)}</div><ResourceActions resource={resource} signedIn={verified} own={own} saved={!!savedResult.data} liked={!!likedResult.data}/></article><section className="panel preview"><h2>File preview</h2>{verified&&(resource.file_type==="pdf"||isImage(resource.file_type))?<iframe title="Resource preview" src={"/api/files/"+id+"?preview=1"} loading="lazy"/>:<div className="empty compact"><FileText size={32}/><p>{verified?"Download this file to open it in its original application.":"Sign in to preview and download the original file."}</p></div>}</section>{commentResult.error?<ErrorBox/>:<Comments resourceId={id} comments={(commentResult.data||[]) as unknown as Comment[]} userId={verified?uid:undefined}/>}</div><aside className="detail-side"><section className="panel"><h3>Download resource</h3><p className="muted break">{resource.file_name}</p><a href={verified?"/api/files/"+id:"/login?next="+encodeURIComponent("/resources/"+id)} className="button primary wide"><Download size={18}/>{verified?"Download file":"Sign in to download"}</a><p className="hint"><Lock size={14}/> Verified accounts only</p></section><section className="panel"><h3>Shared by</h3>{resource.profiles&&<><Link className="author" href={"/profile/"+resource.profiles.username}><Avatar profile={resource.profiles} size={40}/><strong>{resource.profiles.full_name||resource.profiles.username}</strong></Link>{!own&&<Link className="button secondary wide" href={"/messages?to="+resource.profiles.username}><MessageSquare size={16}/> Message contributor</Link>}</>}<p className="muted">{date(resource.created_at)}</p></section><section className="panel"><h3>Resource details</h3><dl>{[["Subject",resource.subject],["Course",resource.course],["Semester",resource.semester],["University",resource.university],["Language",resource.language]].filter(x=>x[1]).map(([label,val])=><div key={label}><dt>{label}</dt><dd>{val}</dd></div>)}</dl></section></aside></div></>}}
-else if(route==="upload"){body=<><Heading title="Share a resource" description="Upload a document or image to help others learn."/><div className="narrow">{verified?<UploadForm userId={uid}/>:<div className="status warning">Verify your email address before uploading.</div>}</div></>}
-else if(route==="profile"&&id){if(!db)notFound();const {data:p}=await db.from("profiles").select("*").eq("username",id).maybeSingle();if(!p)notFound();const other=p as Profile;const {data, error}=await db.from("resources").select(resourceSelect).eq("published",true).eq("user_id",other.id).order("created_at",{ascending:false}).limit(60);body=<><section className="profile-cover"><div className="profile-main"><Avatar profile={other} size={90}/><div><h1>{other.full_name||other.username}</h1><p>@{other.username}</p><p>{other.institution} {other.education&&"· "+other.education}</p></div></div>{uid===other.id?<Link href="/settings" className="button secondary">Edit profile</Link>:<Link href={"/messages?to="+other.username} className="button secondary"><MessageSquare size={17}/> Message</Link>}</section><div className="panel profile-bio"><h3>About</h3><p>{other.bio||"No biography added."}</p><small className="muted">Member since {date(other.created_at)}</small></div><div className="section-heading"><h2>Shared resources</h2></div>{error?<ErrorBox/>:<Cards resources={(data||[]) as unknown as Resource[]}/>}</>}
-else if(route==="settings"){body=<><Heading title="Account settings" description="Manage your public profile and personal information."/><div className="narrow">{profile?<ProfileForm profile={profile as Profile}/>:<ErrorBox/>}<p className="muted">Signed in as {user?.email}. Your email is only visible to you.</p><Link className="button secondary" href="/forgot-password">Change password</Link></div></>}
-else if(["my-uploads","saved","history","dashboard"].includes(route)){let result:Resource[]=[],failed=false;if(db){if(route==="saved"||route==="history"){const r=await db.from(route==="saved"?"bookmarks":"downloads").select("resources("+resourceSelect+")").eq("user_id",uid).order("created_at",{ascending:false}).limit(60);result=(r.data||[]).flatMap(x=>{const row=x as unknown as {resources:Resource|Resource[]|null};return row.resources?(Array.isArray(row.resources)?row.resources:[row.resources]):[]});failed=!!r.error}else{const r=await db.from("resources").select(resourceSelect).eq("user_id",uid).order("created_at",{ascending:false}).limit(60);result=(r.data||[]) as unknown as Resource[];failed=!!r.error}}body=<><Heading title={route==="saved"?"Saved resources":route==="history"?"Download history":route==="dashboard"?"Your dashboard":"My uploads"} description={route==="saved"?"Your personal learning library.":route==="history"?"Files you have downloaded.":"Manage the resources you contribute."}>{["my-uploads","dashboard"].includes(route)&&<Link className="button primary" href="/upload"><UploadCloud size={17}/> Upload resource</Link>}</Heading>{failed?<ErrorBox/>:<Cards resources={result}/>}</>}
-else if(route==="messages"){if(!db||!user)notFound();const to=str(query.to);const {data:all,error}=await db.from("messages").select("*").or("sender_id.eq."+uid+",recipient_id.eq."+uid).order("created_at",{ascending:false}).limit(250);const msgs=(all||[]) as Message[];const ids=[...new Set(msgs.map(m=>m.sender_id===uid?m.recipient_id:m.sender_id))];const [{data:people},{data:other}]=await Promise.all([ids.length?db.from("profiles").select("*").in("id",ids):Promise.resolve({data:[]}),to?db.from("profiles").select("*").eq("username",to).maybeSingle():Promise.resolve({data:null})]);const target=other as Profile|null;body=<><Heading title="Messages" description="Connect privately with other contributors."/><div className="messages-layout"><section className="panel"><h3>Conversations</h3>{(people||[]).map(p=><Link className={"conversation "+(p.username===to?"active":"")} key={p.id} href={"/messages?to="+p.username}><Avatar profile={p}/><span><strong>{p.full_name||p.username}</strong><small>@{p.username}</small></span></Link>)}{!people?.length&&<NoData text="No conversations yet. Open a contributor profile to start."/>}</section>{error?<ErrorBox/>:target&&target.id!==uid?<Chat me={uid} other={target} messages={msgs.filter(m=>m.sender_id===target.id||m.recipient_id===target.id).reverse()}/>:<div className="panel empty"><MessageSquare size={30}/><h3>Select a conversation</h3><p>Or message someone from their public profile.</p></div>}</div></>}
-else if(route==="notifications"){const {data,error}=db?await db.from("notifications").select("*").eq("user_id",uid).order("created_at",{ascending:false}).limit(100):{data:null,error:null};body=<><Heading title="Notifications" description="Updates from your EduShare activity."/><section className="panel">{error?<ErrorBox/>:data?.length?data.map(n=><div className="notification" key={n.id}><Bell size={20}/><div><strong>{n.message}</strong><small className="muted">{date(n.created_at)}</small>{n.resource_id&&<Link className="accent" href={"/resources/"+n.resource_id}>Open resource</Link>}</div>{!n.is_read&&<MarkRead id={n.id}/>}</div>):<NoData text="You're all caught up."/>}</section></>}
-else if(route==="admin"){if(!admin||!db)notFound();const {data,error}=await db.from("reports").select("*").eq("status","pending").order("created_at",{ascending:false});body=<><Heading title="Moderation" description="Review reports and remove inappropriate resources."/><section className="panel">{error?<ErrorBox/>:data?.length?data.map(r=><article key={r.id} className="notification"><div><strong>{r.reason}</strong><small className="muted">{date(r.created_at)}</small>{r.resource_id&&<Link href={"/resources/"+r.resource_id} className="accent">View resource</Link>}</div><Moderate id={r.id} resourceId={r.resource_id}/></article>):<NoData text="No pending reports."/>}</section></>}
-else if(route==="about"||route==="policy"){body=<><Heading title={route==="about"?"About EduShare":"Community, privacy & copyright"}/><section className="panel prose"><p>EduShare helps students, teachers and researchers discover and share study materials.</p><h2>Share responsibly</h2><p>Only upload material you created or have permission to distribute. Do not include private personal information or harmful files. Report content that violates these guidelines.</p><h2>Privacy</h2><p>Public profiles and resource descriptions can be seen by anyone. Account emails are private. Private messages are accessible only to their participants. Avoid sharing confidential information in public posts.</p><h2>Reporting</h2><p>Use the Report button on a resource to notify moderators of inappropriate content or copyright concerns.</p></section></>}
-else {notFound()}
-return <Shell profile={profile as Profile|null} signedIn={signedIn} admin={admin}>{body}</Shell>}
+import { redirect, notFound } from "next/navigation";
+import {
+  ArrowRight,
+  BookOpen,
+  GraduationCap,
+  FlaskConical,
+  Code2,
+  Layers3,
+  Briefcase,
+  Download,
+  Grid2X2,
+  List,
+  Filter,
+  UploadCloud,
+  Lock,
+  MessageSquare,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  Bell,
+  ArrowUpRight,
+} from "lucide-react";
+import Shell, { Avatar } from "@/components/Shell";
+import { Cards, FileIcon } from "@/components/Cards";
+import {
+  UploadForm,
+  ResourceActions,
+  Comments,
+  MarkRead,
+  Moderate,
+} from "@/components/Forms";
+import {
+  Contact,
+  SettingsPanel,
+  Portrait,
+  Follow,
+} from "@/components/Community";
+import Inbox from "@/components/Inbox";
+import { Reader, Thumbnail } from "@/components/Preview";
+import { session } from "@/lib/server";
+import {
+  categories,
+  formats,
+  resourceSelect,
+  size,
+  date,
+  type Resource,
+  type Profile,
+  type Comment,
+  type Message,
+} from "@/lib/model";
+export const dynamic = "force-dynamic";
+type Query = Record<string, string | string[] | undefined>;
+const str = (v: string | string[] | undefined) =>
+  typeof v === "string" ? v : "";
+const pageSize = 12;
+const fields =
+  "has_preview,id,user_id,title,description,subject,category,file_size,file_type,created_at,download_count";
+const cardSelect =
+  fields +
+  ",profiles!resources_user_id_fkey(id,username,full_name,avatar_path)";
+const icons = [
+  Code2,
+  Layers3,
+  FlaskConical,
+  BookOpen,
+  Briefcase,
+  GraduationCap,
+];
+function Heading({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="page-heading">
+      <div>
+        <h1>{title}</h1>
+        {description && <p>{description}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
+function Setup() {
+  return (
+    <div className="status warning">
+      <strong>Connect your Supabase project</strong>
+      <span>
+        {" "}
+        Add your project URL and public key in <code>.env.local</code>, then run{" "}
+        <code>supabase/schema.sql</code>. The library will display real
+        resources after setup.
+      </span>
+    </div>
+  );
+}
+function NoData({ text }: { text: string }) {
+  return (
+    <div className="empty compact">
+      <BookOpen size={24} />
+      <p>{text}</p>
+    </div>
+  );
+}
+function ErrorBox() {
+  return (
+    <div className="status error">
+      Unable to load data. Check your connection and database setup, then
+      refresh.
+    </div>
+  );
+}
+export default async function Page({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ path?: string[] }>;
+  searchParams: Promise<Query>;
+}) {
+  const [{ path = [] }, query] = await Promise.all([params, searchParams]);
+  const [route = "", id = "", sub = ""] = path;
+  const { db, user } = await session();
+  const signedIn = !!user;
+  const protectedRoutes = [
+    "upload",
+    "my-uploads",
+    "saved",
+    "history",
+    "settings",
+    "messages",
+    "notifications",
+    "admin",
+    "dashboard",
+  ];
+  if ((protectedRoutes.includes(route) || sub === "edit") && !user)
+    redirect(
+      "/login?next=" +
+        encodeURIComponent(
+          "/" +
+            path.join("/") +
+            (route === "messages" && str(query.to)
+              ? "?to=" + encodeURIComponent(str(query.to))
+              : ""),
+        ),
+    );
+  const uid = user?.id || "";
+  const verified = !!user?.email_confirmed_at;
+  // Start independent workspace lookups without holding up the data query.
+  const workspace =
+    user && db
+      ? Promise.all([
+          db.rpc("is_admin"),
+          db
+            .from("profiles")
+            .select(
+              route === "settings" ? "*" : "id,username,full_name,avatar_path",
+            )
+            .eq("id", uid)
+            .maybeSingle(),
+        ]).then(([role, p]) => ({
+          admin: role.data === true,
+          profile: p.data as Profile | null,
+        }))
+      : Promise.resolve({ admin: false, profile: null });
+  let body: React.ReactNode;
+  if (route === "" || route === "explore") {
+    const q = str(query.q).trim().slice(0, 120),
+      category = str(query.category),
+      type = str(query.type),
+      sort = str(query.sort) || "latest",
+      lang = str(query.language),
+      semester = str(query.semester),
+      view = str(query.view),
+      page = Math.max(1, Math.min(1000, Number(str(query.page)) || 1));
+    let resources: Resource[] = [],
+      count = 0,
+      failed = false;
+    if (db) {
+      let result = db
+        .from("resources")
+        .select(cardSelect, { count: "exact" })
+        .eq("published", true)
+        .range((page - 1) * pageSize, page * pageSize - 1);
+      if (q)
+        result = result.textSearch("search_vector", q, {
+          type: "websearch",
+          config: "simple",
+        });
+      if (categories.includes(category))
+        result = result.eq("category", category);
+      if (formats.includes(type)) result = result.eq("file_type", type);
+      if (lang) result = result.ilike("language", lang.slice(0, 40));
+      if (semester) result = result.eq("semester", semester.slice(0, 30));
+      const col =
+        sort === "downloads"
+          ? "download_count"
+          : sort === "likes"
+            ? "like_count"
+            : sort === "views"
+              ? "view_count"
+              : "created_at";
+      const {
+        data,
+        error,
+        count: total,
+      } = await result
+        .order(col, { ascending: false })
+        .order("id")
+        .range((page - 1) * pageSize, page * pageSize - 1);
+      resources = (data || []) as unknown as Resource[];
+      count = total || 0;
+      failed = !!error;
+    }
+    const urlFor = (changes: Record<string, string>) => {
+      const p = new URLSearchParams();
+      Object.entries({
+        q,
+        category,
+        type,
+        sort,
+        language: lang,
+        semester,
+        view,
+        page: String(page),
+        ...changes,
+      }).forEach(([k, v]) => {
+        if (v && v !== "latest" && !(k === "page" && v === "1")) p.set(k, v);
+      });
+      return "/explore" + (p.size ? "?" + p.toString() : "");
+    };
+    body = (
+      <>
+        {route === "" && (
+          <>
+            <Quotes />
+            <section className="categories">
+              <div className="section-heading">
+                <h2>Browse by subject</h2>
+                <Link className="text-button" href="/explore">
+                  All subjects <ArrowRight size={15} />
+                </Link>
+              </div>
+              <div className="category-grid">
+                {categories.slice(0, 6).map((c, i) => {
+                  const Icon = icons[i];
+                  return (
+                    <Link
+                      className={"category c" + i}
+                      key={c}
+                      href={urlFor({ category: c, page: "1" })}
+                    >
+                      <span className="category-icon">
+                        <Icon size={22} />
+                      </span>
+                      <strong>{c}</strong>
+                      <ArrowUpRight size={15} />
+                    </Link>
+                  );
+                })}
+              </div>
+            </section>
+          </>
+        )}
+        {!db && <Setup />}
+        <section>
+          <div className="section-heading library-heading">
+            <div>
+              <h2>{q ? "Search results" : category || "Explore resources"}</h2>
+              <p className="muted">
+                {db && !failed
+                  ? count + " published resource" + (count === 1 ? "" : "s")
+                  : "Study notes, documents and research"}
+              </p>
+            </div>
+            <div className="view-toggle">
+              <Link
+                aria-label="Grid view"
+                className={view !== "list" ? "active" : ""}
+                href={urlFor({ view: "grid" })}
+              >
+                <Grid2X2 size={19} />
+              </Link>
+              <Link
+                aria-label="List view"
+                className={view === "list" ? "active" : ""}
+                href={urlFor({ view: "list" })}
+              >
+                <List size={20} />
+              </Link>
+            </div>
+          </div>
+          <form className="filters" action="/explore">
+            <div className="filter-search">
+              <Search size={18} />
+              <input
+                name="q"
+                defaultValue={q}
+                placeholder="Search the library"
+                aria-label="Search library"
+              />
+            </div>
+            <select
+              aria-label="Category"
+              name="category"
+              defaultValue={category}
+            >
+              <option value="">All subjects</option>
+              {categories.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+            <select aria-label="File format" name="type" defaultValue={type}>
+              <option value="">All file types</option>
+              {formats.map((t) => (
+                <option value={t} key={t}>
+                  {t.toUpperCase()}
+                </option>
+              ))}
+            </select>
+            <select aria-label="Sort" name="sort" defaultValue={sort}>
+              <option value="latest">Latest uploads</option>
+              <option value="downloads">Most downloaded</option>
+              <option value="likes">Most liked</option>
+              <option value="views">Most viewed</option>
+            </select>
+            <input
+              className="filter-extra"
+              name="semester"
+              defaultValue={semester}
+              placeholder="Semester"
+              aria-label="Semester"
+            />
+            <input
+              className="filter-extra"
+              name="language"
+              defaultValue={lang}
+              placeholder="Language"
+              aria-label="Language"
+            />
+            <input name="view" type="hidden" value={view} />
+            <button className="button primary">
+              <Filter size={16} /> Apply
+            </button>
+            {(q || category || type || lang || semester) && (
+              <Link className="button quiet" href="/explore">
+                Clear
+              </Link>
+            )}
+          </form>
+          {failed ? (
+            <ErrorBox />
+          ) : (
+            <Cards
+              verified={verified}
+              resources={resources}
+              list={view === "list"}
+            />
+          )}
+          <div className="pagination">
+            {page > 1 && (
+              <Link
+                className="button secondary"
+                href={urlFor({ page: String(page - 1) })}
+              >
+                <ChevronLeft size={16} /> Previous
+              </Link>
+            )}
+            {count > page * pageSize && (
+              <Link
+                className="button secondary"
+                href={urlFor({ page: String(page + 1) })}
+              >
+                Next <ChevronRight size={16} />
+              </Link>
+            )}
+          </div>
+        </section>
+      </>
+    );
+  } else if (route === "resources" && id && path.length <= 3) {
+    if (!db) notFound();
+    const { data: r } = await db
+      .from("resources")
+      .select(resourceSelect)
+      .eq("id", id)
+      .maybeSingle();
+    if (!r) notFound();
+    const resource = r as unknown as Resource;
+    const own = uid === resource.user_id;
+    if (sub === "edit") {
+      if (!own) notFound();
+      body = (
+        <>
+          <Heading
+            title="Edit resource"
+            description="Update the information attached to your resource."
+          />
+          <UploadForm userId={uid} resource={resource} />
+        </>
+      );
+    } else if (sub) {
+      notFound();
+    } else {
+      const [commentResult, savedResult, likedResult] = await Promise.all([
+        db
+          .from("comments")
+          .select(
+            "*,profiles!comments_user_id_fkey(id,username,full_name,avatar_path)",
+          )
+          .eq("resource_id", id)
+          .order("created_at")
+          .limit(100),
+        user
+          ? db
+              .from("bookmarks")
+              .select("resource_id")
+              .eq("resource_id", id)
+              .eq("user_id", uid)
+              .maybeSingle()
+          : Promise.resolve({ data: null }),
+        user
+          ? db
+              .from("likes")
+              .select("resource_id")
+              .eq("resource_id", id)
+              .eq("user_id", uid)
+              .maybeSingle()
+          : Promise.resolve({ data: null }),
+      ]);
+      body = (
+        <>
+          <Link href="/explore" className="back-link">
+            ← Back to resources
+          </Link>
+          <div className="detail-layout">
+            <div>
+              {verified ? (
+                <Reader
+                  key={id}
+                  id={id}
+                  type={resource.file_type}
+                  owner={own}
+                  ready={resource.has_preview}
+                />
+              ) : (
+                <div className="panel guest-preview">
+                  <Thumbnail
+                    id={id}
+                    type={resource.file_type}
+                    ready={resource.has_preview}
+                  />
+                  <Link
+                    className="button primary"
+                    href={"/login?next=/resources/" + id}
+                  >
+                    Sign in for full access
+                  </Link>
+                </div>
+              )}
+              <article className="panel detail">
+                <div className="inline">
+                  <FileIcon type={resource.file_type} />
+                  <span className="format">
+                    {resource.file_type.toUpperCase()}
+                  </span>
+                  <span className="muted">{size(resource.file_size)}</span>
+                </div>
+                <p className="eyebrow">{resource.category}</p>
+                <h1>{resource.title}</h1>
+                <p className="detail-description">{resource.description}</p>
+                <ResourceStats
+                  key={id}
+                  id={id}
+                  verified={verified}
+                  own={own}
+                  initial={resource.view_count}
+                  downloads={resource.download_count}
+                  likes={resource.like_count}
+                />
+                <div className="tags">
+                  {resource.tags?.map((t) => (
+                    <span key={t}>{t}</span>
+                  ))}
+                </div>
+                <ResourceActions
+                  resource={resource}
+                  signedIn={verified}
+                  own={own}
+                  saved={!!savedResult.data}
+                  liked={!!likedResult.data}
+                />
+              </article>
+              {commentResult.error ? (
+                <ErrorBox />
+              ) : (
+                <Comments
+                  resourceId={id}
+                  comments={(commentResult.data || []) as unknown as Comment[]}
+                  userId={verified ? uid : undefined}
+                />
+              )}
+            </div>
+            <aside className="detail-side">
+              <section className="panel">
+                <h3>Download resource</h3>
+                <p className="muted break">{resource.file_name}</p>
+                <a
+                  href={
+                    verified
+                      ? "/api/files/" + id
+                      : "/login?next=" + encodeURIComponent("/resources/" + id)
+                  }
+                  className="button primary wide"
+                >
+                  <Download size={18} />
+                  {verified ? "Download file" : "Sign in to download"}
+                </a>
+                <p className="hint">
+                  <Lock size={14} /> Verified accounts only
+                </p>
+              </section>
+              <section className="panel">
+                <h3>Shared by</h3>
+                {resource.profiles && (
+                  <>
+                    <Link
+                      className="author"
+                      href={"/profile/" + resource.profiles.username}
+                    >
+                      <Avatar profile={resource.profiles} size={40} />
+                      <strong>
+                        {resource.profiles.full_name ||
+                          resource.profiles.username}
+                      </strong>
+                    </Link>
+                    {!own && (
+                      <Link
+                        className="button secondary wide"
+                        href={"/messages?to=" + resource.profiles.username}
+                      >
+                        <MessageSquare size={16} /> Message contributor
+                      </Link>
+                    )}
+                  </>
+                )}
+                <p className="muted">{date(resource.created_at)}</p>
+              </section>
+              <section className="panel">
+                <h3>Resource details</h3>
+                <dl>
+                  {[
+                    ["Subject", resource.subject],
+                    ["Course", resource.course],
+                    ["Semester", resource.semester],
+                    ["University", resource.university],
+                    ["Language", resource.language],
+                  ]
+                    .filter((x) => x[1])
+                    .map(([label, val]) => (
+                      <div key={label}>
+                        <dt>{label}</dt>
+                        <dd>{val}</dd>
+                      </div>
+                    ))}
+                </dl>
+              </section>
+            </aside>
+          </div>
+        </>
+      );
+    }
+  } else if (route === "upload") {
+    body = (
+      <>
+        <Heading
+          title="Share a resource"
+          description="Upload a document or image to help others learn."
+        />
+        <div className="narrow">
+          {verified ? (
+            <UploadForm userId={uid} />
+          ) : (
+            <div className="status warning">
+              Verify your email address before uploading.
+            </div>
+          )}
+        </div>
+      </>
+    );
+  } else if (route === "profile" && id) {
+    if (!db) notFound();
+    const page = Math.max(1, Math.floor(Number(str(query.page)) || 1));
+    const { data: p, error } = await db
+      .from("profiles")
+      .select("*")
+      .eq("username", id)
+      .maybeSingle();
+    if (error) throw new Error("Unable to load profile");
+    if (!p) notFound();
+    const other = p as Profile;
+    const [posts, followers, following, relation] = await Promise.all([
+      db
+        .from("resources")
+        .select(fields, { count: "exact" })
+        .eq("published", true)
+        .eq("user_id", other.id)
+        .order("created_at", { ascending: false })
+        .range((page - 1) * 18, page * 18 - 1),
+      db
+        .from("follows")
+        .select("*", { count: "exact", head: true })
+        .eq("following_id", other.id),
+      db
+        .from("follows")
+        .select("*", { count: "exact", head: true })
+        .eq("follower_id", other.id),
+      uid
+        ? db
+            .from("follows")
+            .select("following_id")
+            .eq("follower_id", uid)
+            .eq("following_id", other.id)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+    body = (
+      <>
+        <section className="member">
+          <Portrait profile={other} />
+          <div>
+            <h1>{other.full_name || other.username}</h1>
+            <small>@{other.username}</small>
+            <ProfileStats
+              id={other.id}
+              uploads={posts.count}
+              followers={followers.count}
+              following={following.count}
+            />
+            <p>{other.bio}</p>
+            <small>
+              {[other.institution, other.education].filter(Boolean).join(" · ")}
+            </small>
+            <div className="action-row">
+              {uid === other.id ? (
+                <Link className="button secondary" href="/settings">
+                  Edit profile
+                </Link>
+              ) : (
+                <>
+                  <Follow
+                    key={other.id}
+                    me={uid}
+                    target={other.id}
+                    following={!!relation.data}
+                    count={followers.count || 0}
+                  />
+                  <Link
+                    className="button secondary"
+                    href={"/messages?to=" + other.username}
+                  >
+                    <MessageSquare size={16} /> Message
+                  </Link>
+                </>
+              )}
+            </div>
+          </div>
+        </section>
+        <div className="section-heading">
+          <h2 id="uploads">Uploads</h2>
+        </div>
+        {posts.error ? (
+          <ErrorBox />
+        ) : (
+          <Cards
+            posts
+            verified={verified}
+            resources={(posts.data || []) as unknown as Resource[]}
+          />
+        )}
+        <div className="pagination">
+          {page > 1 && <Link href={"?page=" + (page - 1)}>Previous</Link>}
+          {(posts.count || 0) > page * 18 && (
+            <Link href={"?page=" + (page + 1)}>Next</Link>
+          )}
+        </div>
+      </>
+    );
+  } else if (route === "settings") {
+    const [{ profile }, info] = await Promise.all([
+      workspace,
+      db!.from("account_details").select("*").eq("user_id", uid).maybeSingle(),
+    ]);
+    body = profile ? (
+      <SettingsPanel
+        profile={profile}
+        email={user?.email || ""}
+        personal={info.data || {}}
+      />
+    ) : (
+      <ErrorBox />
+    );
+  } else if (route === "contact") {
+    body = <Contact />;
+  } else if (["my-uploads", "saved", "history", "dashboard"].includes(route)) {
+    let result: Resource[] = [],
+      failed = false;
+    if (db) {
+      if (route === "saved" || route === "history") {
+        const r = await db
+          .from(route === "saved" ? "bookmarks" : "downloads")
+          .select("resources(" + cardSelect + ")")
+          .eq("user_id", uid)
+          .order("created_at", { ascending: false })
+          .limit(60);
+        result = (r.data || []).flatMap((x) => {
+          const row = x as unknown as {
+            resources: Resource | Resource[] | null;
+          };
+          return row.resources
+            ? Array.isArray(row.resources)
+              ? row.resources
+              : [row.resources]
+            : [];
+        });
+        failed = !!r.error;
+      } else {
+        const r = await db
+          .from("resources")
+          .select(cardSelect)
+          .eq("user_id", uid)
+          .order("created_at", { ascending: false })
+          .limit(60);
+        result = (r.data || []) as unknown as Resource[];
+        failed = !!r.error;
+      }
+    }
+    body = (
+      <>
+        <Heading
+          title={
+            route === "saved"
+              ? "Saved resources"
+              : route === "history"
+                ? "Download history"
+                : route === "dashboard"
+                  ? "Your dashboard"
+                  : "My uploads"
+          }
+          description={
+            route === "saved"
+              ? "Your personal learning library."
+              : route === "history"
+                ? "Files you have downloaded."
+                : "Manage the resources you contribute."
+          }
+        >
+          {["my-uploads", "dashboard"].includes(route) && (
+            <Link className="button primary" href="/upload">
+              <UploadCloud size={17} /> Upload resource
+            </Link>
+          )}
+        </Heading>
+        {failed ? (
+          <ErrorBox />
+        ) : (
+          <Cards verified={verified} resources={result} />
+        )}
+      </>
+    );
+  } else if (route === "messages") {
+    if (!db || !user) notFound();
+    const to = str(query.to);
+    const { data: all, error } = await db
+      .from("messages")
+      .select("*")
+      .or("sender_id.eq." + uid + ",recipient_id.eq." + uid)
+      .order("created_at", { ascending: false })
+      .limit(250);
+    const msgs = (all || []) as Message[];
+    const ids = [
+      ...new Set(
+        msgs.map((m) => (m.sender_id === uid ? m.recipient_id : m.sender_id)),
+      ),
+    ];
+    const [{ data: people }, { data: other }] = await Promise.all([
+      ids.length
+        ? db.from("profiles").select("*").in("id", ids)
+        : Promise.resolve({ data: [] }),
+      to
+        ? db.from("profiles").select("*").eq("username", to).maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+    const target = other && other.id !== uid ? (other as Profile) : null;
+    const thread = target
+      ? await db
+          .from("messages")
+          .select("*")
+          .or("sender_id.eq." + target.id + ",recipient_id.eq." + target.id)
+          .order("created_at", { ascending: false })
+          .limit(150)
+      : null;
+    body =
+      error || thread?.error ? (
+        <ErrorBox />
+      ) : (
+        <Inbox
+          key={to}
+          me={uid}
+          initial={msgs}
+          people={(people || []) as Profile[]}
+          target={target}
+          thread={((thread?.data || []) as Message[]).reverse()}
+        />
+      );
+  } else if (route === "notifications") {
+    const { data, error } = db
+      ? await db
+          .from("notifications")
+          .select("*")
+          .eq("user_id", uid)
+          .order("created_at", { ascending: false })
+          .limit(100)
+      : { data: null, error: null };
+    body = (
+      <>
+        <Heading
+          title="Notifications"
+          description="Updates from your EduShare activity."
+        />
+        <section className="panel">
+          {error ? (
+            <ErrorBox />
+          ) : data?.length ? (
+            data.map((n) => (
+              <div className="notification" key={n.id}>
+                <Bell size={20} />
+                <div>
+                  <strong>{n.message}</strong>
+                  <small className="muted">{date(n.created_at)}</small>
+                  {n.resource_id && (
+                    <Link
+                      className="accent"
+                      href={"/resources/" + n.resource_id}
+                    >
+                      Open resource
+                    </Link>
+                  )}
+                </div>
+                {!n.is_read && <MarkRead id={n.id} />}
+              </div>
+            ))
+          ) : (
+            <NoData text="You're all caught up." />
+          )}
+        </section>
+      </>
+    );
+  } else if (route === "admin") {
+    const { admin } = await workspace;
+    if (!admin || !db) notFound();
+    const { data, error } = await db
+      .from("reports")
+      .select("*")
+      .eq("status", "pending")
+      .order("created_at", { ascending: false });
+    const feedback = await db
+      .from("feedback")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(100);
+    body = (
+      <>
+        <section className="panel">
+          <h2>Contact inbox</h2>
+          {feedback.error ? (
+            <ErrorBox />
+          ) : (
+            feedback.data?.map((f) => (
+              <article key={f.id} className="feedback-item">
+                <strong>
+                  {f.kind} · {f.name}
+                </strong>{" "}
+                <a
+                  className="accent"
+                  href={"mailto:" + encodeURIComponent(f.email)}
+                >
+                  {f.email}
+                </a>
+                <p>{f.body}</p>
+              </article>
+            ))
+          )}
+        </section>
+        <Heading
+          title="Moderation"
+          description="Review reports and remove inappropriate resources."
+        />
+        <section className="panel">
+          {error ? (
+            <ErrorBox />
+          ) : data?.length ? (
+            data.map((r) => (
+              <article key={r.id} className="notification">
+                <div>
+                  <strong>{r.reason}</strong>
+                  <small className="muted">{date(r.created_at)}</small>
+                  {r.resource_id && (
+                    <Link
+                      href={"/resources/" + r.resource_id}
+                      className="accent"
+                    >
+                      View resource
+                    </Link>
+                  )}
+                </div>
+                <Moderate id={r.id} resourceId={r.resource_id} />
+              </article>
+            ))
+          ) : (
+            <NoData text="No pending reports." />
+          )}
+        </section>
+      </>
+    );
+  } else if (route === "about" || route === "policy") {
+    body = (
+      <>
+        <Heading
+          title={
+            route === "about"
+              ? "About EduShare"
+              : "Community, privacy & copyright"
+          }
+        />
+        <section className="panel prose">
+          <p>
+            EduShare helps students, teachers and researchers discover and share
+            study materials.
+          </p>
+          <h2>Share responsibly</h2>
+          <p>
+            Only upload material you created or have permission to distribute.
+            Do not include private personal information or harmful files. Report
+            content that violates these guidelines.
+          </p>
+          <h2>Privacy</h2>
+          <p>
+            Uploaders can see the accounts that open their resource pages or
+            request downloads. Likes are visible to verified members. Follower
+            and following lists are public. Public profiles and resource
+            descriptions can be seen by anyone. Account emails are private.
+            Private messages are accessible only to their participants. Avoid
+            sharing confidential information in public posts.
+          </p>
+          <h2>Reporting</h2>
+          <p>
+            Use the Report button on a resource to notify moderators of
+            inappropriate content or copyright concerns.
+          </p>
+        </section>
+      </>
+    );
+  } else {
+    notFound();
+  }
+  const { admin, profile } = await workspace;
+  return (
+    <Shell
+      profile={profile as Profile | null}
+      signedIn={signedIn}
+      admin={admin}
+    >
+      {body}
+    </Shell>
+  );
+}

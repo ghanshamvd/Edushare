@@ -1,6 +1,85 @@
 import Link from "next/link";
-import {FileText,FileType,Presentation,Image as ImageIcon,Download,ArrowUpRight,BookOpen} from "lucide-react";
-import {Avatar} from "./Shell";
-import {isImage,size,date,type Resource} from "@/lib/model";
-export function FileIcon({type}:{type:string}){const Icon=isImage(type)?ImageIcon:type.startsWith("ppt")?Presentation:type.startsWith("doc")?FileType:FileText;return <span className={"file-icon "+(isImage(type)?"image":type.startsWith("ppt")?"ppt":type.startsWith("doc")?"doc":"pdf")}><Icon size={24} strokeWidth={1.8}/></span>}
-export function Cards({resources,list=false}:{resources:Resource[];list?:boolean}){return resources.length?<div className={list?"resource-grid list":"resource-grid"}>{resources.map(r=><article className="resource-card" key={r.id}><div className="card-top"><FileIcon type={r.file_type}/><span className="format">{r.file_type.toUpperCase()}</span></div><div className="card-body"><div className="eyebrow">{r.category}</div><Link className="resource-title" href={"/resources/"+r.id}>{r.title}</Link><p className="resource-description">{r.description||r.subject||"Shared with the learning community."}</p><div className="card-meta"><span>{size(r.file_size)}</span><span>·</span><span>{date(r.created_at)}</span><span>·</span><span className="inline"><Download size={13}/>{r.download_count}</span></div></div><div className="card-bottom">{r.profiles?<Link href={"/profile/"+r.profiles.username} className="author"><Avatar profile={r.profiles} size={27}/><span>{r.profiles.full_name||r.profiles.username}</span></Link>:<span className="muted">Member</span>}<Link className="icon-btn" href={"/resources/"+r.id} aria-label={"Open "+r.title}><ArrowUpRight size={19}/></Link></div></article>)}</div>:<div className="empty"><span className="empty-icon"><BookOpen size={27}/></span><h3>No resources found</h3><p>Try a different search or share a useful resource with the community.</p><Link className="button primary" href="/upload">Share a resource</Link></div>}
+import {
+  FileText,
+  FileType,
+  Presentation,
+  Image as ImageIcon,
+  ArrowUpRight,
+} from "lucide-react";
+import { Avatar } from "./Shell";
+import { isImage, type Resource } from "@/lib/model";
+import { Thumbnail } from "./Preview";
+export function FileIcon({ type }: { type: string }) {
+  const Icon = isImage(type)
+    ? ImageIcon
+    : type.startsWith("ppt")
+      ? Presentation
+      : type.startsWith("doc")
+        ? FileType
+        : FileText;
+  return (
+    <span
+      className={
+        "file-icon " +
+        (isImage(type)
+          ? "image"
+          : type.startsWith("ppt")
+            ? "ppt"
+            : type.startsWith("doc")
+              ? "doc"
+              : "pdf")
+      }
+    >
+      <Icon size={20} />
+    </span>
+  );
+}
+export function Cards({
+  resources,
+  list = false,
+  verified = false,
+  posts = false,
+}: {
+  resources: Resource[];
+  list?: boolean;
+  verified?: boolean;
+  posts?: boolean;
+}) {
+  return resources.length ? (
+    <div className={"shelf " + (list ? "rows " : "") + (posts ? "posts" : "")}>
+      {resources.map((r) => (
+        <article key={r.id} className="tile">
+          <Link href={"/resources/" + r.id} className="open-tile">
+            <header>
+              <FileIcon type={r.file_type} />
+              <strong title={r.title}>{r.title}</strong>
+              <small>{r.file_type.toUpperCase()}</small>
+            </header>
+            <Thumbnail
+              id={r.id}
+              type={r.file_type}
+              ready={r.has_preview}
+              verified={verified}
+              small={r.file_size <= 2097152}
+            />
+          </Link>
+          {!posts && r.profiles && (
+            <Link className="author" href={"/profile/" + r.profiles.username}>
+              <Avatar profile={r.profiles} size={25} />
+              <span>{r.profiles.full_name || r.profiles.username}</span>
+              <ArrowUpRight size={15} />
+            </Link>
+          )}
+        </article>
+      ))}
+    </div>
+  ) : (
+    <div className="empty">
+      <FileText />
+      <h3>No resources yet</h3>
+      <Link className="button primary" href="/upload">
+        Share a resource
+      </Link>
+    </div>
+  );
+}

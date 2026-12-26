@@ -7,8 +7,21 @@ with sync_playwright() as p:
  page.on("pageerror",lambda e: errors.append(str(e)))
  page.on("console",lambda msg: errors.append(msg.text) if msg.type=="error" else None)
  t=time.perf_counter();page.goto("http://127.0.0.1:3000",wait_until="networkidle");print("Local page load including networkidle:",round((time.perf_counter()-t)*1000),"ms")
- assert page.get_by_role("heading",name="Knowledge worth sharing.").is_visible()
+ assert page.get_by_role("region",name="Study quotes").is_visible()
  
+ quote=page.locator(".thought-space h1")
+ initial=quote.inner_text()
+ page.wait_for_function("s=>document.querySelector('.thought-space h1').innerText!==s",arg=initial,timeout=12000)
+ page.get_by_role("button",name="Pause quotes").click()
+ page.get_by_role("button",name="Previous quote").click()
+ assert quote.inner_text()==initial
+ page.get_by_role("button",name="Next quote").click()
+ assert quote.inner_text()!=initial
+ for w in [320,360,390,430,768,1280,1440]:
+  page.set_viewport_size({"width":w,"height":900})
+  assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"),w
+  assert page.evaluate("document.querySelector('.slide-controls').scrollWidth <= document.querySelector('.slide-controls').clientWidth"),w
+ print("PASS responsive quotes and controls")
  page.get_by_role("button",name="Toggle light and dark mode").click()
  assert page.locator("html").get_attribute("data-theme")=="dark"
  page.reload(wait_until="networkidle");assert page.locator("html").get_attribute("data-theme")=="dark"
@@ -17,9 +30,9 @@ with sync_playwright() as p:
  page.get_by_role("link",name="List view").click();page.wait_for_url("**/explore?view=list")
  assert "view=list" in page.url
  page.get_by_role("link",name="Sign in",exact=True).click();page.wait_for_url("**/login")
- assert page.get_by_role("heading",name="Welcome back").is_visible()
+ page.get_by_role("heading",name="Welcome back").wait_for(state="visible",timeout=5000)
  
- page.goto("http://127.0.0.1:3000/upload");assert "/login" in page.url
+ page.goto("http://127.0.0.1:3000/upload");page.wait_for_url("**/login?next=*",timeout=7000)
  print("PASS desktop theme persistence, grid/list routes, sign-in and protected upload redirect")
  mobile=b.new_page(viewport={"width":390,"height":844},is_mobile=True,device_scale_factor=1,has_touch=True)
  mobile.on("pageerror",lambda e: errors.append(str(e)))

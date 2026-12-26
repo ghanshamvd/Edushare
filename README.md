@@ -1,9 +1,12 @@
+# EduShare 3.1
+Read START-HERE.md first. Existing V3 needs only supabase/upgrade-v3.1.sql. For V2 apply upgrade-v3.sql then upgrade-v3.1.sql. For an empty project run schema.sql before both upgrades. These instructions take priority over the V2 notes below.
+
 # EduShare 2.0
 A fresh Next.js / React / TypeScript / Tailwind CSS project for a student and research resource library. PostgreSQL, Auth and file storage use Supabase. No previous EduShare code or fake live data is included.
 
 ## Start locally (Windows)
 
-Install Node.js **22 LTS or newer**, then extract the ZIP and open the `edushare` folder in VS Code. From its terminal:
+Install Node.js **22.13+ or 24 LTS**, then extract the ZIP and open the `edushare` folder in VS Code. From its terminal:
 
 ```powershell
 npm ci
@@ -12,10 +15,10 @@ npm run dev
 
 Open http://localhost:3000. The UI loads even before Supabase is connected and displays a database setup notice instead of invented resources. Real signup, upload and other database functions need the steps below.
 
-### 1. Create a NEW Supabase project
+### 1. Only for a fresh installation, create a NEW Supabase project
 Go to https://supabase.com/dashboard and create a free project near your users. **Do not run this schema against your old EduShare database**; it creates new tables and is not a migration for the old ZIP. If you need the old data, back up and migrate it separately.
 
-In SQL Editor open a new query, paste the whole `supabase/schema.sql` file, and click Run once. It creates the tables, indexes, automatic profiles, grants, RLS, private resource and public avatar buckets. Check the result for errors. No service-role key is required.
+In SQL Editor open a new query, paste the whole `supabase/schema.sql` file, and click Run once. Next run supabase/upgrade-v3.sql and then supabase/upgrade-v3.1.sql once each. It creates the tables, indexes, automatic profiles, grants, RLS, private resource and public avatar buckets. Check the result for errors. No service-role key is required.
 
 ### 2. Connect the application
 
@@ -88,10 +91,10 @@ Import the repository at https://vercel.com/new. Select Next.js and set the thre
 
 ## Features and decisions
 - Public searchable resource metadata and public profile; verified login for original file preview/download, posting, likes and bookmarks.
-- Direct upload to Supabase, avoiding Vercel request-body limits. The form displays upload stages, not byte-level percentage; large uploads may benefit from resumable upload support. Documents up to 20 MB; images up to 5 MB. Edit metadata and delete by owner only. PDF and image previews; Word/PPT download to open locally.
+- Direct upload to Supabase, avoiding Vercel request-body limits. The form displays upload stages, not byte-level percentage; large uploads may benefit from resumable upload support. Documents up to 20 MB; images up to 5 MB. Edit metadata and delete by owner only. PDF and image previews, Word/PPT text extraction and downloadable originals.
 - SQL full-text search across title/description/subject/category/course/university/language/tags, filtering, pagination, ordering, resource cards and grid/list view.
 - Profile photo, name, username, bio and institution. Email is kept in Supabase Auth; not in public profile tables.
-- Private one-to-one messages and manual refresh, comments/replies, notifications, bookmarks, download history, like/view/download counts.
+- Private one-to-one messages and automatic refresh, comments/replies, notifications, bookmarks, download history, like/view/download counts.
 - Download and view counters count unique verified accounts, not every request. Downloads made directly through permitted Storage APIs can bypass counting; these counts are not billing-grade analytics.
 - Admin report moderation and logs; unpublishes rather than permanently deleting a reported resource.
 - SSR and server-side filters; no mock resources, external fonts or heavy animation framework. Theme icons are both rendered on server and client; CSS controls visibility so the previous hydration mismatch is avoided.
@@ -99,7 +102,7 @@ Import the repository at https://vercel.com/new. Select Next.js and set the thre
 ## Limits and known remaining work
 This is a functional launch candidate, not a production security audit. Test real Supabase and Google on your own accounts before public use. The SQL harness uses local PostgreSQL-compatible stubs for Auth/Storage; it does not test real Supabase APIs, OAuth, email or storage validation. The browser smoke tests use an unconfigured local application. No production performance score is claimed.
 - File extensions and Storage MIME limits are checked, but content malware scanning / antivirus and scalable anti-spam/rate limiting are not implemented. Do not allow untrusted public uploads until these are added and tested. Add CAPTCHA and provider rate limits as appropriate.
-- Message UI uses manual refresh, not live Realtime or read receipts. No user blocking, account suspension, following system, advanced admin analytics, or automatic copyright detection.
+- Message UI polls every eight seconds for visible chats and supports read status. No user blocking, account suspension, advanced admin analytics, or automatic copyright detection.
 - Resource edit changes metadata only; to replace the actual attached file, delete and upload a corrected resource.
 - Public posts/photos are visible to guests; users should not place personal contact information in public text fields.
 - Free plans are not unlimited: Supabase free plan currently includes 1 GB of file storage and 500 MB database; see https://supabase.com/pricing for current egress/auth quotas and inactivity terms. Vercel Hobby is restricted to personal/non-commercial use: https://vercel.com/legal/terms. Public usage may require a paid plan or different hosting.

@@ -1,6 +1,6 @@
 {
   "name": "edushare",
-  "version": "2.0.0",
+  "version": "3.1.0",
   "private": true,
   "engines": {
     "node": ">=22.0.0"
@@ -16,10 +16,14 @@
   "dependencies": {
     "@supabase/ssr": "^0.8.0",
     "@supabase/supabase-js": "^2.89.0",
+    "cfb": "^1.2.2",
+    "fflate": "^0.8.4",
     "lucide-react": "^0.468.0",
-    "next": "^16.5.3",
+    "next": "15.5.31",
+    "pdfjs-dist": "5.4.624",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "react-easy-crop": "^6.3.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",
@@ -31,6 +35,7 @@
     "eslint": "^9.0.0",
     "eslint-config-next": "15.5.31",
     "tailwindcss": "^4.1.0",
-    "typescript": "^5.8.0"
+    "typescript": "^5.8.0",
+    "prettier": "^3.10.3"
   }
 }
