@@ -1,0 +1,43 @@
+.help-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  max-width: 1020px;
+  gap: 36px;
+  margin: 18px auto;
+}
+.help-page > div {
+  padding: 32px 24px;
+  background: var(--hero);
+  color: #fff;
+  border-radius: 18px;
+  align-self: start;
+}
+.help-page p {
+  margin: 16px 0 30px;
+  color: #d1e6da;
+}
+.help-page a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+  padding: 15px 0;
+  border-top: 1px solid #fff3;
+}
+.help-page a svg {
+  flex-shrink: 0;
+}
+@media (max-width: 1050px) {
+  .help-page {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+}
+@media (max-width: 760px) {
+  .help-page > div {
+    padding: 22px 15px;
+  }
+  .help-page {
+    margin: 0;
+  }
+}

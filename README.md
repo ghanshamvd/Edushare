@@ -1,5 +1,5 @@
-# EduShare 3.1
-Read START-HERE.md first. Existing V3 needs only supabase/upgrade-v3.1.sql. For V2 apply upgrade-v3.sql then upgrade-v3.1.sql. For an empty project run schema.sql before both upgrades. These instructions take priority over the V2 notes below.
+# EduShare 3.3
+Read START-HERE.md before deploying. Existing V3.1 or V3.2 installations must apply supabase/upgrade-v3.3.sql. Follow the ordered migrations there for earlier versions or fresh setups. The release notes take priority over historical setup details.
 
 # EduShare 2.0
 A fresh Next.js / React / TypeScript / Tailwind CSS project for a student and research resource library. PostgreSQL, Auth and file storage use Supabase. No previous EduShare code or fake live data is included.
@@ -18,7 +18,7 @@ Open http://localhost:3000. The UI loads even before Supabase is connected and d
 ### 1. Only for a fresh installation, create a NEW Supabase project
 Go to https://supabase.com/dashboard and create a free project near your users. **Do not run this schema against your old EduShare database**; it creates new tables and is not a migration for the old ZIP. If you need the old data, back up and migrate it separately.
 
-In SQL Editor open a new query, paste the whole `supabase/schema.sql` file, and click Run once. Next run supabase/upgrade-v3.sql and then supabase/upgrade-v3.1.sql once each. It creates the tables, indexes, automatic profiles, grants, RLS, private resource and public avatar buckets. Check the result for errors. No service-role key is required.
+In SQL Editor open a new query, paste the whole `supabase/schema.sql` file, and click Run once. Next run supabase/upgrade-v3.sql, supabase/upgrade-v3.1.sql and supabase/upgrade-v3.3.sql once each. It creates the tables, indexes, automatic profiles, grants, RLS, private resource and public avatar buckets. Check the result for errors. No service-role key is required.
 
 ### 2. Connect the application
 

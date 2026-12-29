@@ -1,10 +1,9 @@
 "use client";
+import "./quotes.css";
 import { useEffect, useState, useRef } from "react";
 import {
   ChevronLeft,
   ChevronRight,
-  Pause,
-  Play,
   Quote,
   BookOpen,
   Orbit,
@@ -19,23 +18,22 @@ const quotes = [
 ] as const;
 export default function Quotes() {
   const [index, setIndex] = useState(0),
-    [paused, pause] = useState(false),
-    [hover, setHover] = useState(false);
+    [reduced, setReduced] = useState(false);
   const x = useRef<number | null>(null);
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => pause(media.matches);
+    const update = () => setReduced(media.matches);
     update();
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
   useEffect(() => {
-    if (hover || paused) return;
+    if (reduced) return;
     const timer = setInterval(() => {
       if (!document.hidden) setIndex((i) => (i + 1) % quotes.length);
     }, 7000);
     return () => clearInterval(timer);
-  }, [paused, hover, index]);
+  }, [reduced, index]);
   const shift = (by: number) =>
     setIndex((i) => (i + by + quotes.length) % quotes.length);
   const [line, Art] = quotes[index];
@@ -44,28 +42,35 @@ export default function Quotes() {
       className="inspiration"
       aria-label="Study quotes"
       aria-roledescription="carousel"
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
       onTouchStart={(e) => (x.current = e.touches[0].clientX)}
       onTouchEnd={(e) => {
         if (x.current !== null) {
           const dx = e.changedTouches[0].clientX - x.current;
           if (Math.abs(dx) > 45) shift(dx > 0 ? -1 : 1);
           x.current = null;
-          setHover(false);
         }
       }}
     >
       <div className="thought-mark">
         <Quote size={25} fill="currentColor" /> Study break
       </div>
-      <div className="thought-space" aria-live={paused ? "polite" : "off"}>
+      <div className="thought-space" aria-live={reduced ? "polite" : "off"}>
         {quotes.map(([text]) => (
           <span aria-hidden="true" key={text}>
             {text}
           </span>
         ))}
-        <h1 key={index}>{line}</h1>
+        <h1 key={index} aria-label={line}>
+          {Array.from(line, (letter, i) => (
+            <span
+              aria-hidden="true"
+              key={i}
+              style={{ animationDelay: i * 48 + "ms" }}
+            >
+              {letter}
+            </span>
+          ))}
+        </h1>
       </div>
       <div className="orbit-art" aria-hidden="true">
         <Art key={index} size={82} strokeWidth={1.35} />
@@ -87,13 +92,6 @@ export default function Quotes() {
         ))}
         <button aria-label="Next quote" onClick={() => shift(1)}>
           <ChevronRight />
-        </button>
-        <button
-          className="pause-quote"
-          aria-label={paused ? "Play quotes" : "Pause quotes"}
-          onClick={() => pause(!paused)}
-        >
-          {paused ? <Play size={16} /> : <Pause size={16} />}
         </button>
       </div>
     </section>

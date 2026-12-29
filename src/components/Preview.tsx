@@ -1,40 +1,41 @@
 "use client";
+import "./cover.css";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import {
   ChevronLeft,
   ChevronRight,
   FileText,
+  X,
+  BookOpen,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 import { isImage, message } from "@/lib/model";
-async function original(id: string) {
-  const r = await fetch("/api/files/" + id + "?preview=1");
+async function original(id: string, signal: AbortSignal) {
+  const r = await fetch("/api/files/" + id + "?preview=1", { signal });
   if (!r.ok || r.headers.get("Content-Type")?.includes("text/html"))
     throw Error("Please sign in again.");
   return r.blob();
 }
-let queue = Promise.resolve();
+
 export function Thumbnail({
   id,
   type,
   ready,
   verified = false,
-  small = false,
 }: {
   id: string;
   type: string;
   ready?: boolean;
   verified?: boolean;
-  small?: boolean;
 }) {
-  const ref = useRef<HTMLDivElement>(null),
+  const ref = useRef<HTMLSpanElement>(null),
     [src, setSrc] = useState(""),
     [error, setError] = useState(false);
   useEffect(() => {
     const box = ref.current;
-    if (!box) return;
+    if (!box || !ready) return;
     let active = true,
       url = "";
     const observer = new IntersectionObserver(
@@ -44,19 +45,11 @@ export function Thumbnail({
         async function render() {
           if (!active) return;
           try {
-            let blob: Blob;
-            if (ready) {
-              const db = (await import("@/lib/browser")).browser();
-              const { data, error } = await db.storage
-                .from("edu-previews")
-                .download(id + ".jpg");
-              if (!data || error) throw error;
-              blob = data;
-            } else if (verified && small) {
-              blob = await (
-                await import("@/lib/preview")
-              ).cover(await original(id), type);
-            } else throw Error("No cover");
+            const db = (await import("@/lib/browser")).browser();
+            const { data: blob, error } = await db.storage
+              .from("edu-previews")
+              .download(id + ".jpg");
+            if (!blob || error) throw error || Error("No preview");
             if (active) {
               url = URL.createObjectURL(blob);
               setSrc(url);
@@ -65,8 +58,7 @@ export function Thumbnail({
             if (active) setError(true);
           }
         }
-        if (ready) void render();
-        else queue = queue.then(render, render);
+        void render();
       },
       { rootMargin: "80px" },
     );
@@ -76,9 +68,9 @@ export function Thumbnail({
       observer.disconnect();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id, type, ready, verified, small]);
+  }, [id, ready]);
   return (
-    <div className="thumb" ref={ref}>
+    <span className="thumb" ref={ref}>
       {src ? (
         <Image
           src={src}
@@ -87,28 +79,71 @@ export function Thumbnail({
           height={840}
           alt="Resource preview"
         />
-      ) : error ? (
+      ) : error || !ready ? (
         <span>
           <FileText size={32} />
-          {verified ? "Open to preview" : "Sign in to view file"}
+          {verified
+            ? type.toUpperCase() + " · Preview unavailable"
+            : "Sign in to view file"}
         </span>
       ) : (
-        <div className="shimmer" />
+        <i className="shimmer" />
       )}
-    </div>
+    </span>
   );
 }
-export function Reader({
-  id,
-  type,
-  owner,
-  ready,
-}: {
+type ReaderProps = {
   id: string;
   type: string;
   owner: boolean;
   ready?: boolean;
-}) {
+};
+export function Reader(props: ReaderProps) {
+  const [opened, setOpened] = useState(false);
+  const [published, setPublished] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const ready = props.ready || published;
+  const label = "Open " + props.type.toUpperCase();
+  if (opened)
+    return (
+      <FullReader
+        {...props}
+        ready={ready}
+        onPublish={() => setPublished(true)}
+        close={() => {
+          setOpened(false);
+          requestAnimationFrame(() =>
+            button.current?.focus({ preventScroll: true }),
+          );
+        }}
+      />
+    );
+  return (
+    <section className="reader">
+      <button
+        ref={button}
+        type="button"
+        className="file-cover"
+        aria-label={label}
+        onClick={() => setOpened(true)}
+      >
+        <Thumbnail id={props.id} type={props.type} ready={ready} verified />
+        <span className="button primary">
+          <BookOpen size={18} />
+          {label}
+        </span>
+      </button>
+    </section>
+  );
+}
+function FullReader({
+  id,
+  type,
+  owner,
+  ready,
+  close,
+  onPublish,
+}: ReaderProps & { close: () => void; onPublish: () => void }) {
   const [blob, setBlob] = useState<Blob>(),
     [err, setErr] = useState(""),
     [src, setSrc] = useState(""),
@@ -123,19 +158,17 @@ export function Reader({
     let live = true,
       url = "";
     let destroy = () => {};
-    original(id)
-      .then(async (f) => {
+    const controller = new AbortController();
+    // Skip a mount cancelled by Strict Mode before sending the request.
+    Promise.resolve()
+      .then(async () => {
         if (!live) return;
-        setBlob(f);
-        if (isImage(type)) {
-          url = URL.createObjectURL(f);
-          setSrc(url);
-          return;
-        }
-        const lib = await import("@/lib/preview"),
-          data = new Uint8Array(await f.arrayBuffer());
         if (type === "pdf") {
-          const d = await lib.pdf(data);
+          const lib = await import("@/lib/preview");
+          const d = await lib.pdf(
+            "/api/files/" + id + "?preview=1",
+            controller.signal,
+          );
           if (!live) {
             await d.destroy();
             return;
@@ -143,13 +176,25 @@ export function Reader({
           destroy = () => void d.destroy();
           setDoc(d);
           setCount(d.numPages);
-        } else {
-          const text = await lib.office(data, type);
-          if (!text.join("").trim()) throw Error("No readable text");
-          if (live) {
-            setPages(text);
-            setCount(text.length);
-          }
+          return;
+        }
+        const f = await original(id, controller.signal);
+        if (!live) return;
+        setBlob(f);
+        if (isImage(type)) {
+          url = URL.createObjectURL(f);
+          setSrc(url);
+          return;
+        }
+        const lib = await import("@/lib/preview");
+        const text = await lib.office(
+          new Uint8Array(await f.arrayBuffer()),
+          type,
+        );
+        if (!text.join("").trim()) throw Error("No readable text");
+        if (live) {
+          setPages(text);
+          setCount(text.length);
         }
       })
       .catch(() => {
@@ -158,6 +203,7 @@ export function Reader({
       });
     return () => {
       live = false;
+      controller.abort();
       destroy();
       if (url) URL.revokeObjectURL(url);
     };
@@ -191,12 +237,22 @@ export function Reader({
     };
   }, [doc, page]);
   async function publish() {
-    if (!blob) return;
+    if (!blob && !doc) return;
     try {
       setStatus("Creating preview…");
       const lib = await import("@/lib/preview");
-      await lib.publishCover(id, await lib.cover(blob, type));
+      await lib.publishCover(
+        id,
+        await lib.cover(
+          blob ??
+            new Blob([new Uint8Array(await doc!.getData())], {
+              type: "application/pdf",
+            }),
+          type,
+        ),
+      );
       setStatus("Published");
+      onPublish();
     } catch (e) {
       setStatus(message(e));
     }
@@ -204,6 +260,15 @@ export function Reader({
   return (
     <section className="reader">
       <div className="reader-tools">
+        <button
+          type="button"
+          autoFocus
+          className="icon-btn"
+          aria-label="Close file"
+          onClick={close}
+        >
+          <X size={19} />
+        </button>
         <b>
           {type.toUpperCase()}{" "}
           {type.startsWith("doc") || type.startsWith("ppt")
@@ -281,7 +346,7 @@ export function Reader({
           </div>
         )}
       </div>
-      {owner && !ready && blob && !err && (
+      {owner && (!ready || status === "Published") && (blob || doc) && !err && (
         <div className="reader-tools">
           <button
             className="button secondary"

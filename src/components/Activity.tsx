@@ -1,4 +1,5 @@
 "use client";
+import "../app/activity.css";
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import {
@@ -12,7 +13,10 @@ import {
 import { Avatar } from "./Shell";
 import type { Profile } from "@/lib/model";
 type Kind = "likes" | "downloads" | "views" | "followers" | "following";
-type Person = Pick<Profile, "id" | "username" | "full_name" | "avatar_path">;
+type Person = { event_time: string; has_more: boolean } & Pick<
+  Profile,
+  "id" | "username" | "full_name" | "avatar_path"
+>;
 const names = {
   likes: "Likes",
   downloads: "Downloads",
@@ -45,18 +49,19 @@ function People({
     setFailed(false);
     try {
       const db = (await import("@/lib/browser")).browser();
-      const { data, error } = await db.rpc("activity_people", {
+      const { data, error } = await db.rpc("activity_page", {
         subject,
         kind,
-        skip_rows: offset,
+        before_time: offset ? people.at(-1)?.event_time : null,
+        before_id: offset ? people.at(-1)?.id : null,
       });
       if (error) throw error;
       if (token !== run.current) return;
       const rows = data as Person[];
-      setMore(rows.length > 30);
+      setMore(!!rows[0]?.has_more);
       setPeople((old) => [
         ...new Map(
-          [...(offset ? old : []), ...rows.slice(0, 30)].map((p) => [p.id, p]),
+          [...(offset ? old : []), ...rows].map((p) => [p.id, p]),
         ).values(),
       ]);
     } catch {

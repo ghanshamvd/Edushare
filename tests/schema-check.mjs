@@ -15,6 +15,7 @@ grant select on storage.objects to anon;
 await db.exec(readFileSync(new URL('../supabase/schema.sql',import.meta.url),'utf8').replace('create extension if not exists pgcrypto;',''));
 await db.exec(readFileSync(new URL('../supabase/upgrade-v3.sql',import.meta.url),'utf8'));
 await db.exec(readFileSync(new URL('../supabase/upgrade-v3.1.sql',import.meta.url),'utf8'));
+await db.exec(readFileSync(new URL('../supabase/upgrade-v3.3.sql',import.meta.url),'utf8'));
 console.log('PASS Schema executes on PostgreSQL-compatible engine');
 const a='11111111-1111-4111-8111-111111111111',b='22222222-2222-4222-8222-222222222222',c='33333333-3333-4333-8333-333333333333';
 await db.exec(`insert into auth.users(id,email_confirmed_at,raw_user_meta_data) values('${a}',now(),'{"full_name":"Alice"}'),('${b}',now(),'{"full_name":"Bob"}'),('${c}',null,'{}')`);
@@ -36,7 +37,7 @@ const files=await db.query("select * from storage.objects where bucket_id='resou
 let update=await db.query(`update resources set title='Unauthorized change' where id='${rid}' returning id`);if(update.rows.length)throw Error('owner breach');console.log('PASS non-owner cannot edit');
 await deny('cannot set counters',`update resources set like_count=100 where id='${rid}'`);
 await db.exec(`insert into likes(user_id,resource_id) values('${b}','${rid}'); select public.record_download('${rid}');select public.record_download('${rid}');insert into comments(resource_id,user_id,content) values('${rid}','${b}','Useful notes');insert into messages(sender_id,recipient_id,content) values('${b}','${a}','Private')`);
-const list=(id,k)=>`select * from public.activity_people('${id}','${k}')`;
+const list=(id,k)=>`select * from public.activity_page('${id}','${k}')`;
 async function check(id,k,want){const {rows}=await db.query(list(id,k));if(rows.length!==1||rows[0].id!==want)throw Error(k+' mismatch');console.log('PASS '+k)}
 for(let i=0;i<2;i++)if((await db.query(`select open_resource('${rid}') n`)).rows[0].n!==1)throw Error('duplicate view');
 await check(rid,'likes',b);
@@ -64,4 +65,21 @@ if((await db.query('select * from feedback')).rows.length!==1)throw Error('admin
 await deny('follow impersonation',`insert into follows(follower_id,following_id) values('${b}','${c}')`);
 console.log('PASS private details, follows and admin feedback');
 await role('anon');await check(a,'followers',b);await check(b,'following',a);
+await deny('anonymous inbox','select * from chat_page()');
+await role('authenticated',c);if((await db.query('select * from chat_page()')).rows.length)throw Error('other inbox leaked');
+await role('authenticated',a);if((await db.query('select * from chat_page()')).rows[0].id!==b)throw Error('missing peer');
+await db.exec('reset role');
+await db.exec(`insert into auth.users(id,email_confirmed_at) select gen_random_uuid(),now() from generate_series(1,24);
+insert into public.messages(sender_id,recipient_id,content) select id,'${a}',repeat('a',140) from auth.users where id not in ('${a}','${b}','${c}');
+insert into public.follows(follower_id,following_id) select id,'${a}' from auth.users where id not in ('${a}','${b}','${c}');`);
+await role('authenticated',a);
+for(const inbox of [true,false]){
+ const fn=inbox?'chat_page(':"activity_page('"+a+"','followers',";
+ const rows=(await db.query("select *, "+(inbox?"created_at":"event_time")+"::text stamp from "+fn+"null,null)")).rows;
+ const end=rows[19];
+ if(rows.length!==20||!end.has_more||(inbox&&rows[0].excerpt.length!==96))throw Error('bad first page');
+ const rest=(await db.query('select * from '+fn+'$1,$2)',[end.stamp,inbox?end.last_id:end.id])).rows;
+ if(rest.length!==5||new Set([...rows,...rest].map(r=>r.id)).size!==25)throw Error('cursor mismatch '+rest.length);
+}
+console.log('PASS inbox and follower cursors, privacy, equal timestamps and bounded snippets');
 await db.close();

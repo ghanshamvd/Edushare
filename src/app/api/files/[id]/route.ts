@@ -21,7 +21,7 @@ export async function GET(
     );
   const { data: r } = await db
     .from("resources")
-    .select("file_path,file_name,file_type")
+    .select("file_path,file_name")
     .eq("id", id)
     .eq("published", true)
     .maybeSingle();

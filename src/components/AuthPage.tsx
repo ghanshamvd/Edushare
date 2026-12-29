@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { AuthForm } from "./Forms";
+import { AuthForm } from "./AuthForm";
 export default function AuthPage({ mode }: { mode: string }) {
   const [next, setNext] = useState("/");
   const [error, setError] = useState("");

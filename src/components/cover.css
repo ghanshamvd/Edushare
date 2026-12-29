@@ -1,0 +1,37 @@
+.file-cover {
+  display: grid;
+  width: 100%;
+  padding: 14px;
+  gap: 14px;
+  justify-items: center;
+  cursor: pointer;
+}
+.file-cover .thumb {
+  width: 100%;
+  height: clamp(200px, 38dvh, 390px);
+  aspect-ratio: auto;
+  background: var(--soft);
+}
+.file-cover .thumb img {
+  object-fit: contain;
+  object-position: center;
+}
+.file-cover:hover .button {
+  filter: brightness(1.1);
+}
+.file-cover:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -4px;
+}
+@media (max-width: 600px) {
+  .file-cover {
+    padding: 10px;
+    gap: 10px;
+  }
+  .file-cover .button {
+    width: 100%;
+  }
+  .file-cover .thumb {
+    height: clamp(185px, 32dvh, 290px);
+  }
+}

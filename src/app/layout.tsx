@@ -2,8 +2,7 @@ import { Suspense } from "react";
 import Navigation from "@/components/Navigation";
 import type { Metadata } from "next";
 import "./globals.css";
-import "./community.css";
-import "./activity.css";
+
 export const metadata: Metadata = {
   title: {
     default: "EduShare — Knowledge worth sharing",

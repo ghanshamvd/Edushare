@@ -25,6 +25,6 @@ export async function middleware(req: NextRequest) {
 }
 export const config = {
   matcher: [
-    "/((?!login$|signup$|forgot-password$|reset-password$|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!login$|signup$|forgot-password$|reset-password$|_next/static|_next/image|favicon\\.ico$|edu-pdf\\.worker\\.min\\.mjs$|pdfjs-LICENSE\\.txt$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|woff2?|ttf|ico)$).*)",
   ],
 };

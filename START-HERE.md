@@ -1,26 +1,32 @@
-# EduShare 3.1
+# EduShare 3.3
 
-## Existing V3
-1. Backup lo. Naya ZIP extract karo, edushare folder mein apni existing .env.local copy karo. Git repo mein merge karte waqt .git aur apni local changes preserve karo.
-2. Supabase SQL Editor mein sirf supabase/upgrade-v3.1.sql ek baar run karo. Existing database par schema.sql dobara mat chalao.
-3. Neeche steps 4 aur 5 follow karo.
+## Supabase update before deployment
 
-## Existing V2 or empty project
+Backup lo. Supabase SQL Editor mein apne current database ke hisaab se files isi order mein run karo. Har SQL file alag run karo aur error par ruk jao.
 
-1. Apne current project ka backup lo. GitHub repo mein existing .git aur .env.local ko preserve karo. ZIP extract karke edushare folder open karo. Existing project mein custom changes nahi hain to src, public, supabase, tests, package.json, package-lock.json aur eslint.config.mjs copy karo. Custom edits hain to pehle diff/merge karo.
-2. V2 par pehle supabase/upgrade-v3.sql aur phir supabase/upgrade-v3.1.sql run karo. Fresh EMPTY project par pehle supabase/schema.sql aur phir dono upgrades isi order mein run karo.
-3. Same Supabase URL, publishable key aur site URL wali .env.local rakho. Google login settings same rahengi. No secret keys in GitHub.
-4. Node 22.13+ or 24 LTS recommended. From the directory containing package.json run:
+- Existing V3.1 or V3.2 → sirf supabase/upgrade-v3.3.sql
+- Existing V3 → upgrade-v3.1.sql phir upgrade-v3.3.sql
+- Existing V2 → upgrade-v3.sql phir upgrade-v3.1.sql phir upgrade-v3.3.sql
+- Fresh empty database → schema.sql phir V2 wali teeno upgrade files
+
+Existing database par schema.sql dobara mat chalana. V3.2 ke liye separate migration nahi thi. V3.3 adds indexes and two read functions. Old app functions remain available.
+
+## Local setup and Vercel
+
+Apni existing .env.local rakho. ZIP ke edushare folder mein package.json ke paas file honi chahiye. Existing Git repo mein apni custom edits preserve karo. Vercel project aur environment settings same rakho.
+
+1. Node 22.13+ or 24 LTS recommended. From the directory containing package.json run:
 
        npm ci
        npm run dev
 
-5. Open http://localhost:3000. Release check: stop dev, then npm run build and npm start. On Vercel keep existing env vars, commit source + public assets + lockfile, and redeploy. Never stage node_modules, .next or .env.local.
+2. Open http://localhost:3000. Release check: stop dev, then npm run build and npm start. On Vercel keep existing env vars, commit source + public assets + lockfile, and redeploy. Never stage node_modules, .next or .env.local.
 
 ## Preview settings
 
 - New uploads have a public thumbnail checkbox. A visitor can see and save this image without login. Disable it for sensitive material. The first page of a PDF or a scaled photo is rendered in your browser. DOCX/PPTX and older DOC/PPT show extracted text, not exact Office layout. Encrypted, image-only or unusual Office files can require downloading the original.
-- Previously uploaded files are preserved. For existing files, open My uploads → open the resource → Publish public thumbnail. Only the owner can publish. Until then, verified viewers get local previews for files up to 2 MB when scrolled into view. Larger files open on their own page. Downloads and full previews require verified accounts. A preview and a download both consume bandwidth.
+- Resource pages show a saved cover if available. For older uploads without a cover, the owner can use My uploads → resource → Open PDF (or the corresponding file type) → Publish public thumbnail. Only publish content suitable for public viewing. Reload the library to see the new cover.
+- The reader fetches the original after a verified member taps Open or the cover. Close file returns to the cover. Download file remains separate. Views still count unique verified visits to the resource page.
 - Keep public/edu-pdf.worker.min.mjs paired with the locked pdfjs-dist version. If upgrading pdfjs-dist, copy its matching build/pdf.worker.min.mjs into this public filename. The bundled worker license is public/pdfjs-LICENSE.txt.
 
 ## Accounts, contact and chat
@@ -37,3 +43,10 @@ Test two verified accounts. Confirm profile photo visibility, follow/unfollow, m
 
 ## Check the upgrade
 Use two verified accounts. Open, like and request a download of account A's resource as B. Follow A. Reload as A, tap each count and check B's profile. As B, verify that viewer and downloader lists are locked. Check the two profiles for reciprocal follower and following links. A download records the request, not successful file transfer. Repeated opens and downloads by one account count once. Anonymous activity has no name. Existing activity rows are included, so tell members about the visibility change before rollout. No private contact fields are returned.
+
+## V3.3 test checklist
+
+- Check the homepage and open a document. Browsing uses saved thumbnails. PDF.js starts on PDF open or when generating a PDF thumbnail during upload. Range reads depend on the storage response and CORS headers. The API redirects to private signed URLs with a 120 second lifetime. Avoid public caching of redirects.
+- For production measurements use npm run build and npm start. In DevTools Network verify that edu-pdf.worker.min.mjs is absent on the homepage. For a large PDF inspect HTTP 206 responses from Storage. If the host lacks range support, expect a full transfer.
+- Use Next and Previous on the library, profile, uploads and history pages. The order uses a timestamp or the chosen score plus a unique ID. Live rankings can change between requests.
+- More chats and Older messages fetch additional pages. Search and Unread filter loaded conversations. Use More chats to include older contacts. Verify both directions with two test accounts and check that a third account cannot access them.

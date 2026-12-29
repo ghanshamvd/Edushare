@@ -60,7 +60,7 @@ export function Cards({
               type={r.file_type}
               ready={r.has_preview}
               verified={verified}
-              small={r.file_size <= 2097152}
+              key={r.id + String(r.has_preview)}
             />
           </Link>
           {!posts && r.profiles && (

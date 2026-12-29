@@ -12,34 +12,90 @@ function clock(iso: string) {
     minute: "2-digit",
   });
 }
+import { windowFor, older, batch, messageFields } from "@/lib/pages";
+import "./inbox.css";
+type Chat = Pick<Profile, "id" | "username" | "full_name" | "avatar_path"> & {
+  last_id: string;
+  excerpt: string;
+  created_at: string;
+  unread: number;
+  has_more: boolean;
+};
+function merge<T extends { id: string }>(first: T[], rest: T[]) {
+  const seen = new Set(first.map((row) => row.id));
+  return [...first, ...rest.filter((row) => !seen.has(row.id))];
+}
 export default function Inbox({
   me,
-  people,
   target,
   initial,
   thread,
 }: {
   me: string;
-  people: Profile[];
   target: Profile | null;
-  initial: Message[];
+  initial: Chat[];
   thread: Message[];
 }) {
   const [messages, setMessages] = useState(thread),
     [recent, setRecent] = useState(initial),
-    [list, update] = useState(people),
     [q, search] = useState(""),
     [filter, setFilter] = useState(false),
     [busy, set] = useState(false),
+    [pending, loading] = useState(false),
+    [hasOlder, setOlder] = useState(thread.length === batch),
+    [hasMore, setMore] = useState(!!initial[0]?.has_more),
     [error, notify] = useState("");
   const box = useRef<HTMLDivElement>(null),
     router = useRouter(),
     peer = target?.id;
-  const bottom = useRef(true);
+  const bottom = useRef(true),
+    anchor = useRef(0);
   useEffect(() => {
-    if (box.current && bottom.current)
-      box.current.scrollTop = box.current.scrollHeight;
+    const el = box.current;
+    if (!el) return;
+    if (anchor.current) {
+      el.scrollTop = el.scrollHeight - anchor.current;
+      anchor.current = 0;
+    } else if (bottom.current) el.scrollTop = el.scrollHeight;
   }, [messages]);
+  async function more(chat: boolean) {
+    if (pending) return;
+    loading(true);
+    notify("");
+    try {
+      const db = await client();
+      if (chat && peer && messages.length) {
+        const { data, error } = await windowFor(older(messages[0])).apply(
+          db
+            .from("messages")
+            .select(messageFields)
+            .or("sender_id.eq." + peer + ",recipient_id.eq." + peer),
+        );
+        if (error) throw error;
+        const rows = (data || []) as Message[];
+        if (box.current)
+          anchor.current = box.current.scrollHeight - box.current.scrollTop;
+        bottom.current = false;
+        setOlder(rows.length === batch);
+        setMessages((old) => merge(rows.reverse(), old));
+      } else {
+        const end = recent.at(-1);
+        if (!end) return;
+        const { data, error } = await db.rpc("chat_page", {
+          before_time: end.created_at,
+          before_id: end.last_id,
+        });
+        if (error) throw error;
+        const rows = (data || []) as Chat[];
+        setRecent((old) => merge(old, rows));
+        setMore(!!rows[0]?.has_more);
+      }
+    } catch (e) {
+      notify(message(e));
+    } finally {
+      loading(false);
+    }
+  }
   useEffect(() => {
     let live = true,
       waiting = false;
@@ -49,50 +105,34 @@ export default function Inbox({
       try {
         const db = await client();
         const [inbox, chat] = await Promise.all([
-          db
-            .from("messages")
-            .select("*")
-            .order("created_at", { ascending: false })
-            .limit(250),
+          db.rpc("chat_page"),
           peer
-            ? db
-                .from("messages")
-                .select("*")
-                .or("sender_id.eq." + peer + ",recipient_id.eq." + peer)
-                .order("created_at", { ascending: false })
-                .limit(150)
-            : Promise.resolve(null),
+            ? windowFor().apply(
+                db
+                  .from("messages")
+                  .select(messageFields)
+                  .or("sender_id.eq." + peer + ",recipient_id.eq." + peer),
+              )
+            : null,
         ]);
         if (inbox.error || chat?.error) throw inbox.error || chat?.error;
         if (!live) return;
-        const data = inbox.data as Message[];
-        if (
-          peer &&
-          data.some(
-            (m) => m.recipient_id === me && m.sender_id === peer && !m.read_at,
-          )
-        ) {
-          await db.rpc("mark_as_read", { peer });
+        const rows = (inbox.data || []) as Chat[];
+        setRecent((old) => merge(rows, old));
+        if (chat) {
+          const fresh = (chat.data || []) as Message[];
+          if (fresh.some((m) => m.recipient_id === me && !m.read_at))
+            await db.rpc("mark_as_read", { peer });
+          if (live)
+            setMessages((old) =>
+              merge(fresh, old).sort(
+                (a, b) =>
+                  a.created_at.localeCompare(b.created_at) ||
+                  a.id.localeCompare(b.id),
+              ),
+            );
         }
-        const ids = [
-          ...new Set(
-            data.map((m) =>
-              m.sender_id === me ? m.recipient_id : m.sender_id,
-            ),
-          ),
-        ];
-        const missing = ids.filter((id) => !list.some((p) => p.id === id));
-        if (missing.length) {
-          const { data: extra } = await db
-            .from("profiles")
-            .select("*")
-            .in("id", missing);
-          if (live && extra) update((old) => [...old, ...extra]);
-        }
-        if (live) {
-          setRecent(data);
-          if (chat) setMessages((chat.data as Message[]).reverse());
-        }
+        if (live) notify((e) => (e.startsWith("Unable to refresh") ? "" : e));
       } catch {
         if (live) notify("Unable to refresh. Retrying automatically…");
       } finally {
@@ -107,7 +147,7 @@ export default function Inbox({
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [me, peer, list]);
+  }, [peer, me]);
   async function send(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!peer || busy) return;
@@ -121,44 +161,42 @@ export default function Inbox({
       const { data, error } = await db
         .from("messages")
         .insert({ sender_id: me, recipient_id: peer, content })
-        .select()
+        .select(messageFields)
         .single();
       if (error) throw error;
       form.reset();
       bottom.current = true;
       setMessages((old) => [...old.filter((m) => m.id !== data.id), data]);
-      setRecent((old) => [data, ...old.filter((m) => m.id !== data.id)]);
-      if (target && !list.some((p) => p.id === peer))
-        update((old) => [target, ...old]);
+      if (target)
+        setRecent((old) =>
+          merge(
+            [
+              {
+                ...target,
+                unread: 0,
+                last_id: data.id,
+                created_at: data.created_at,
+                excerpt: content.slice(0, 96),
+                has_more: false,
+              },
+            ],
+            old,
+          ),
+        );
     } catch (e) {
       notify(message(e));
     } finally {
       set(false);
     }
   }
-  const chats = list
-    .map((p) => {
-      const items = recent.filter(
-        (m) => m.sender_id === p.id || m.recipient_id === p.id,
-      );
-      return {
-        p,
-        last: items[0],
-        unread:
-          p.id === peer
-            ? 0
-            : items.filter((m) => !m.read_at && m.recipient_id === me).length,
-      };
-    })
+  const chats = recent
+    .map((p) => ({ p, unread: p.id === peer ? 0 : p.unread }))
     .filter(
       ({ p, unread }) =>
         (!filter || unread > 0) &&
         (p.full_name + " " + p.username)
           .toLowerCase()
           .includes(q.toLowerCase()),
-    )
-    .sort((a, b) =>
-      (b.last?.created_at || "").localeCompare(a.last?.created_at || ""),
     );
   return (
     <section className={"inbox " + (peer ? "thread-open" : "")}>
@@ -168,8 +206,8 @@ export default function Inbox({
           <Search size={17} />
           <input
             type="search"
-            placeholder="Search conversations"
-            aria-label="Search conversations"
+            placeholder="Search loaded chats"
+            aria-label="Search loaded chats"
             onChange={(e) => search(e.target.value)}
           />
         </label>
@@ -184,7 +222,7 @@ export default function Inbox({
             </button>
           ))}
         </div>
-        {chats.map(({ p, last, unread }) => (
+        {chats.map(({ p, unread }) => (
           <Link
             key={p.id}
             href={"/messages?to=" + p.username}
@@ -193,7 +231,7 @@ export default function Inbox({
             <Avatar profile={p} size={42} />
             <div>
               <strong>{p.full_name || p.username}</strong>
-              <span>{last?.content || "Start a conversation"}</span>
+              <span>{p.excerpt || "Start a conversation"}</span>
             </div>
             {unread > 0 && <b>{unread}</b>}
           </Link>
@@ -201,6 +239,16 @@ export default function Inbox({
         {!chats.length && (
           <p className="muted">No matching chats. Start one from a profile.</p>
         )}
+        {hasMore && (
+          <button
+            className="button secondary wide"
+            onClick={() => more(false)}
+            disabled={pending}
+          >
+            More chats
+          </button>
+        )}
+        {!peer && error && <p role="status">{error}</p>}
       </aside>
       {target ? (
         <section className="thread">
@@ -226,6 +274,15 @@ export default function Inbox({
                 el.scrollHeight - el.scrollTop - el.clientHeight < 60;
             }}
           >
+            {hasOlder && (
+              <button
+                className="button secondary"
+                disabled={pending}
+                onClick={() => more(true)}
+              >
+                Older messages
+              </button>
+            )}
             {messages.map((m, i) => (
               <div key={m.id}>
                 {(!i ||

@@ -31,14 +31,12 @@ import {
   Comments,
   MarkRead,
   Moderate,
-} from "@/components/Forms";
-import {
-  Contact,
-  SettingsPanel,
   Portrait,
   Follow,
-} from "@/components/Community";
-import Inbox from "@/components/Inbox";
+  SettingsPanel,
+  Contact,
+  Inbox,
+} from "@/components/Panels";
 import { Reader, Thumbnail } from "@/components/Preview";
 import { session } from "@/lib/server";
 import {
@@ -56,9 +54,41 @@ export const dynamic = "force-dynamic";
 type Query = Record<string, string | string[] | undefined>;
 const str = (v: string | string[] | undefined) =>
   typeof v === "string" ? v : "";
-const pageSize = 12;
-const fields =
-  "has_preview,id,user_id,title,description,subject,category,file_size,file_type,created_at,download_count";
+import { windowFor, commentFields, messageFields } from "@/lib/pages";
+const fields = "has_preview,id,title,file_type,created_at";
+function Pager({
+  nav,
+  href = (cursor) => "?cursor=" + encodeURIComponent(cursor),
+}: {
+  nav: { prev: string; next: string };
+  href?: (token: string) => string;
+}) {
+  if (!nav.prev && !nav.next) return null;
+  return (
+    <div className="pagination">
+      {nav.prev && (
+        <Link
+          prefetch={false}
+          className="button secondary"
+          href={href(nav.prev)}
+        >
+          <ChevronLeft size={16} />
+          Previous
+        </Link>
+      )}
+      {nav.next && (
+        <Link
+          prefetch={false}
+          className="button secondary"
+          href={href(nav.next)}
+        >
+          Next
+          <ChevronRight size={16} />
+        </Link>
+      )}
+    </div>
+  );
+}
 const cardSelect =
   fields +
   ",profiles!resources_user_id_fkey(id,username,full_name,avatar_path)";
@@ -179,16 +209,27 @@ export default async function Page({
       lang = str(query.language),
       semester = str(query.semester),
       view = str(query.view),
-      page = Math.max(1, Math.min(1000, Number(str(query.page)) || 1));
+      cursor = str(query.cursor);
+    const col =
+      sort === "downloads"
+        ? "download_count"
+        : sort === "likes"
+          ? "like_count"
+          : sort === "views"
+            ? "view_count"
+            : "created_at";
+    const feed = windowFor(cursor, col);
+    let nav = { prev: "", next: "" };
     let resources: Resource[] = [],
       count = 0,
       failed = false;
     if (db) {
       let result = db
         .from("resources")
-        .select(cardSelect, { count: "exact" })
-        .eq("published", true)
-        .range((page - 1) * pageSize, page * pageSize - 1);
+        .select(cardSelect + (col === "created_at" ? "" : "," + col), {
+          count: "exact",
+        })
+        .eq("published", true);
       if (q)
         result = result.textSearch("search_vector", q, {
           type: "websearch",
@@ -199,23 +240,10 @@ export default async function Page({
       if (formats.includes(type)) result = result.eq("file_type", type);
       if (lang) result = result.ilike("language", lang.slice(0, 40));
       if (semester) result = result.eq("semester", semester.slice(0, 30));
-      const col =
-        sort === "downloads"
-          ? "download_count"
-          : sort === "likes"
-            ? "like_count"
-            : sort === "views"
-              ? "view_count"
-              : "created_at";
-      const {
-        data,
-        error,
-        count: total,
-      } = await result
-        .order(col, { ascending: false })
-        .order("id")
-        .range((page - 1) * pageSize, page * pageSize - 1);
-      resources = (data || []) as unknown as Resource[];
+      const { data, error, count: total } = await feed.apply(result);
+      const paged = feed.read(data, total);
+      nav = paged;
+      resources = paged.rows as unknown as Resource[];
       count = total || 0;
       failed = !!error;
     }
@@ -229,10 +257,10 @@ export default async function Page({
         language: lang,
         semester,
         view,
-        page: String(page),
+        cursor,
         ...changes,
       }).forEach(([k, v]) => {
-        if (v && v !== "latest" && !(k === "page" && v === "1")) p.set(k, v);
+        if (v && v !== "latest") p.set(k, v);
       });
       return "/explore" + (p.size ? "?" + p.toString() : "");
     };
@@ -255,7 +283,7 @@ export default async function Page({
                     <Link
                       className={"category c" + i}
                       key={c}
-                      href={urlFor({ category: c, page: "1" })}
+                      href={urlFor({ category: c, cursor: "" })}
                     >
                       <span className="category-icon">
                         <Icon size={22} />
@@ -276,7 +304,9 @@ export default async function Page({
               <h2>{q ? "Search results" : category || "Explore resources"}</h2>
               <p className="muted">
                 {db && !failed
-                  ? count + " published resource" + (count === 1 ? "" : "s")
+                  ? feed.valid
+                    ? resources.length + " resources on this page"
+                    : count + " published resource" + (count === 1 ? "" : "s")
                   : "Study notes, documents and research"}
               </p>
             </div>
@@ -364,24 +394,7 @@ export default async function Page({
               list={view === "list"}
             />
           )}
-          <div className="pagination">
-            {page > 1 && (
-              <Link
-                className="button secondary"
-                href={urlFor({ page: String(page - 1) })}
-              >
-                <ChevronLeft size={16} /> Previous
-              </Link>
-            )}
-            {count > page * pageSize && (
-              <Link
-                className="button secondary"
-                href={urlFor({ page: String(page + 1) })}
-              >
-                Next <ChevronRight size={16} />
-              </Link>
-            )}
-          </div>
+          <Pager nav={nav} href={(cursor) => urlFor({ cursor })} />
         </section>
       </>
     );
@@ -410,14 +423,12 @@ export default async function Page({
       notFound();
     } else {
       const [commentResult, savedResult, likedResult] = await Promise.all([
-        db
-          .from("comments")
-          .select(
-            "*,profiles!comments_user_id_fkey(id,username,full_name,avatar_path)",
-          )
-          .eq("resource_id", id)
-          .order("created_at")
-          .limit(100),
+        windowFor().apply(
+          db
+            .from("comments")
+            .select(commentFields, { count: "exact" })
+            .eq("resource_id", id),
+        ),
         user
           ? db
               .from("bookmarks")
@@ -502,6 +513,14 @@ export default async function Page({
                 <ErrorBox />
               ) : (
                 <Comments
+                  total={commentResult.count ?? 0}
+                  key={
+                    id +
+                    "-" +
+                    commentResult.count +
+                    "-" +
+                    commentResult.data?.[0]?.id
+                  }
                   resourceId={id}
                   comments={(commentResult.data || []) as unknown as Comment[]}
                   userId={verified ? uid : undefined}
@@ -597,40 +616,49 @@ export default async function Page({
     );
   } else if (route === "profile" && id) {
     if (!db) notFound();
-    const page = Math.max(1, Math.floor(Number(str(query.page)) || 1));
+    const profilePage = windowFor(str(query.cursor));
     const { data: p, error } = await db
       .from("profiles")
-      .select("*")
+      .select("id,username,avatar_path,bio,institution,education,full_name")
       .eq("username", id)
       .maybeSingle();
     if (error) throw new Error("Unable to load profile");
     if (!p) notFound();
     const other = p as Profile;
-    const [posts, followers, following, relation] = await Promise.all([
-      db
-        .from("resources")
-        .select(fields, { count: "exact" })
-        .eq("published", true)
-        .eq("user_id", other.id)
-        .order("created_at", { ascending: false })
-        .range((page - 1) * 18, page * 18 - 1),
-      db
-        .from("follows")
-        .select("*", { count: "exact", head: true })
-        .eq("following_id", other.id),
-      db
-        .from("follows")
-        .select("*", { count: "exact", head: true })
-        .eq("follower_id", other.id),
-      uid
-        ? db
-            .from("follows")
-            .select("following_id")
-            .eq("follower_id", uid)
-            .eq("following_id", other.id)
-            .maybeSingle()
-        : Promise.resolve({ data: null }),
-    ]);
+    const [posts, postTotal, followers, following, relation] =
+      await Promise.all([
+        profilePage.apply(
+          db
+            .from("resources")
+            .select(fields, { count: "exact" })
+            .eq("published", true)
+            .eq("user_id", other.id),
+        ),
+        profilePage.valid
+          ? db
+              .from("resources")
+              .select("id", { count: "exact", head: true })
+              .eq("published", true)
+              .eq("user_id", other.id)
+          : null,
+        db
+          .from("follows")
+          .select("*", { count: "exact", head: true })
+          .eq("following_id", other.id),
+        db
+          .from("follows")
+          .select("*", { count: "exact", head: true })
+          .eq("follower_id", other.id),
+        uid
+          ? db
+              .from("follows")
+              .select("following_id")
+              .eq("follower_id", uid)
+              .eq("following_id", other.id)
+              .maybeSingle()
+          : Promise.resolve({ data: null }),
+      ]);
+    const postPage = profilePage.read(posts.data, posts.count);
     body = (
       <>
         <section className="member">
@@ -640,7 +668,7 @@ export default async function Page({
             <small>@{other.username}</small>
             <ProfileStats
               id={other.id}
-              uploads={posts.count}
+              uploads={postTotal?.count ?? posts.count}
               followers={followers.count}
               following={following.count}
             />
@@ -682,15 +710,13 @@ export default async function Page({
           <Cards
             posts
             verified={verified}
-            resources={(posts.data || []) as unknown as Resource[]}
+            resources={postPage.rows as unknown as Resource[]}
           />
         )}
-        <div className="pagination">
-          {page > 1 && <Link href={"?page=" + (page - 1)}>Previous</Link>}
-          {(posts.count || 0) > page * 18 && (
-            <Link href={"?page=" + (page + 1)}>Next</Link>
-          )}
-        </div>
+        <Pager
+          nav={postPage}
+          href={(c) => "?cursor=" + encodeURIComponent(c) + "#uploads"}
+        />
       </>
     );
   } else if (route === "settings") {
@@ -710,17 +736,24 @@ export default async function Page({
   } else if (route === "contact") {
     body = <Contact />;
   } else if (["my-uploads", "saved", "history", "dashboard"].includes(route)) {
+    let nav = { prev: "", next: "" };
     let result: Resource[] = [],
       failed = false;
     if (db) {
       if (route === "saved" || route === "history") {
-        const r = await db
-          .from(route === "saved" ? "bookmarks" : "downloads")
-          .select("resources(" + cardSelect + ")")
-          .eq("user_id", uid)
-          .order("created_at", { ascending: false })
-          .limit(60);
-        result = (r.data || []).flatMap((x) => {
+        const win = windowFor(str(query.cursor), "created_at", "resource_id");
+        const r = await win.apply(
+          db
+            .from(route === "saved" ? "bookmarks" : "downloads")
+            .select(
+              "resource_id,created_at,resources!inner(" + cardSelect + ")",
+              { count: "exact" },
+            )
+            .eq("user_id", uid),
+        );
+        const items = win.read(r.data, r.count);
+        nav = items;
+        result = items.rows.flatMap((x) => {
           const row = x as unknown as {
             resources: Resource | Resource[] | null;
           };
@@ -732,13 +765,16 @@ export default async function Page({
         });
         failed = !!r.error;
       } else {
-        const r = await db
-          .from("resources")
-          .select(cardSelect)
-          .eq("user_id", uid)
-          .order("created_at", { ascending: false })
-          .limit(60);
-        result = (r.data || []) as unknown as Resource[];
+        const win = windowFor(str(query.cursor));
+        const r = await win.apply(
+          db
+            .from("resources")
+            .select(cardSelect, { count: "exact" })
+            .eq("user_id", uid),
+        );
+        const items = win.read(r.data, r.count);
+        nav = items;
+        result = items.rows as unknown as Resource[];
         failed = !!r.error;
       }
     }
@@ -771,41 +807,34 @@ export default async function Page({
         {failed ? (
           <ErrorBox />
         ) : (
-          <Cards verified={verified} resources={result} />
+          <>
+            <Cards verified={verified} resources={result} />
+            <Pager nav={nav} />
+          </>
         )}
       </>
     );
   } else if (route === "messages") {
     if (!db || !user) notFound();
     const to = str(query.to);
-    const { data: all, error } = await db
-      .from("messages")
-      .select("*")
-      .or("sender_id.eq." + uid + ",recipient_id.eq." + uid)
-      .order("created_at", { ascending: false })
-      .limit(250);
-    const msgs = (all || []) as Message[];
-    const ids = [
-      ...new Set(
-        msgs.map((m) => (m.sender_id === uid ? m.recipient_id : m.sender_id)),
-      ),
-    ];
-    const [{ data: people }, { data: other }] = await Promise.all([
-      ids.length
-        ? db.from("profiles").select("*").in("id", ids)
-        : Promise.resolve({ data: [] }),
+    const [{ data: chats, error }, { data: other }] = await Promise.all([
+      db.rpc("chat_page"),
       to
-        ? db.from("profiles").select("*").eq("username", to).maybeSingle()
+        ? db
+            .from("profiles")
+            .select("id,username,full_name,avatar_path")
+            .eq("username", to)
+            .maybeSingle()
         : Promise.resolve({ data: null }),
     ]);
     const target = other && other.id !== uid ? (other as Profile) : null;
     const thread = target
-      ? await db
-          .from("messages")
-          .select("*")
-          .or("sender_id.eq." + target.id + ",recipient_id.eq." + target.id)
-          .order("created_at", { ascending: false })
-          .limit(150)
+      ? await windowFor().apply(
+          db
+            .from("messages")
+            .select(messageFields)
+            .or("sender_id.eq." + target.id + ",recipient_id.eq." + target.id),
+        )
       : null;
     body =
       error || thread?.error ? (
@@ -814,21 +843,22 @@ export default async function Page({
         <Inbox
           key={to}
           me={uid}
-          initial={msgs}
-          people={(people || []) as Profile[]}
+          initial={chats ?? []}
           target={target}
           thread={((thread?.data || []) as Message[]).reverse()}
         />
       );
   } else if (route === "notifications") {
-    const { data, error } = db
-      ? await db
-          .from("notifications")
-          .select("*")
-          .eq("user_id", uid)
-          .order("created_at", { ascending: false })
-          .limit(100)
-      : { data: null, error: null };
+    const win = windowFor(str(query.cursor));
+    const notices = await win.apply(
+      db!
+        .from("notifications")
+        .select("id,message,created_at,is_read,resource_id", { count: "exact" })
+        .eq("user_id", uid),
+    );
+    const error = notices.error,
+      noticePage = win.read(notices.data, notices.count),
+      data = noticePage.rows;
     body = (
       <>
         <Heading
@@ -861,6 +891,7 @@ export default async function Page({
             <NoData text="You're all caught up." />
           )}
         </section>
+        <Pager nav={noticePage} />
       </>
     );
   } else if (route === "admin") {

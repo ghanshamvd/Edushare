@@ -1,3 +1,16 @@
+# V3.3 local checks
+
+- Next.js production build, TypeScript and ESLint passed. The Next catch-all route First Load JS estimate changed from 141 kB in V3.2 to 125 kB in V3.3. Homepage CSS files totaled 39,254 bytes before compression versus the previous single 49,149-byte stylesheet. These are build measurements, not hosted load times.
+- Chromium homepage checks confirmed no lazy panel chunks or PDF.js worker requests before use. Tested the lazy contact panel, responsive controls, themes and navigation. Run tests/browser-smoke.py with a production server at localhost port 3000 and Playwright Chromium.
+- In a separate browser fixture, the worker loaded only on opening a PDF after DOCX, PPTX, DOC, PPT and PNG. A simulated 307 redirect and local HTTP server exposed byte ranges on a 6,079,741-byte PDF. Three 206 responses were observed for the first page. Real storage behavior depends on headers, file structure and browser.
+- Run npm run test:db to exercise PostgreSQL-compatible local schema tests, including inbox privacy, follower pages and tied timestamps. Run node tests/paging.mjs after npm run build for cursor requests and the compiled middleware matcher.
+- No hosted Supabase or production Vercel measurements, OAuth login, live concurrent inbox or physical device tests. Previous results below refer only to older versions.
+
+# V3.2 checks
+- Chromium at 360px with simulated storage and sample files loaded a saved cover without requesting the original. Opening and closing PDF, DOCX, PPTX, synthetic legacy DOC/PPT and PNG triggered one original request per file. PDF next-page control was exercised.
+- The homepage browser test checks the typewriter animation, automatic quote change, arrows and responsive widths from 320 to 1440 CSS pixels.
+- No hosted Supabase, physical phone or production deployment test. The existing V3.1 database schema is unchanged.
+
 # V3.1 local checks
 - Production build, TypeScript and lint passed.
 - npm run test:db exercised both upgrades, duplicate views, verified likes, owner-only lists and both directions of follow relationships with local PostgreSQL-compatible fixtures.

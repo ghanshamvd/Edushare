@@ -96,11 +96,35 @@ export async function office(data: Uint8Array, ext: string) {
   }
   return [parts.join("\n")].filter(Boolean);
 }
-export async function pdf(data: Uint8Array) {
-  const lib = await import("pdfjs-dist");
+let workerInitialized = false;
+export function ensurePdfWorker(lib: typeof import("pdfjs-dist")) {
+  if (typeof window === "undefined" || workerInitialized) return;
   lib.GlobalWorkerOptions.workerSrc = "/edu-pdf.worker.min.mjs";
-  return lib.getDocument({ data, isEvalSupported: false, useSystemFonts: true })
-    .promise;
+  workerInitialized = true;
+}
+export async function pdf(input: Uint8Array | string, signal?: AbortSignal) {
+  const lib = await import("pdfjs-dist");
+  signal?.throwIfAborted();
+  ensurePdfWorker(lib);
+  const task = lib.getDocument({
+    ...(typeof input === "string"
+      ? {
+          url: input,
+          rangeChunkSize: 262144,
+          disableAutoFetch: true,
+          disableStream: true,
+        }
+      : { data: input }),
+    isEvalSupported: false,
+    useSystemFonts: true,
+  });
+  const cancel = () => void task.destroy();
+  signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    return await task.promise;
+  } finally {
+    signal?.removeEventListener("abort", cancel);
+  }
 }
 export async function cover(blob: Blob, type: string) {
   const canvas = document.createElement("canvas"),
